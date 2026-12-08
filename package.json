@@ -1,0 +1,21 @@
+{
+  "name": "entre-dias-debora",
+  "private": true,
+  "type": "module",
+  "version": "12.1.0",
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "@supabase/supabase-js": "^2.49.0",
+    "@wasm-audio-decoders/ogg-vorbis": "0.1.20",
+    "esbuild": "0.25.12",
+    "heic-to": "1.6.7",
+    "ogg-opus-decoder": "1.7.5",
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1",
+    "web-push": "^3.6.7"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npx serve dist"
+  }
+}
