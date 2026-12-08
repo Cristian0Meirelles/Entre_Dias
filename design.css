@@ -337,3 +337,13 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
 
 .settings-link { grid-template-columns: minmax(0, 1fr); }
 .settings-subscribe a { text-decoration: none; }
+
+.reminder-settings { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid #ddbae52b; }
+.reminder-settings fieldset { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.reminder-settings legend { margin-bottom: 8px; font-weight: 600; }
+.reminder-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.reminder-days label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.reminder-days input { accent-color: #e5b4ec; flex-shrink: 0; }
+.reminder-custom { display: grid; gap: 6px; margin-top: 6px; }
+.reminder-custom input { width: min(100%, 180px); }
+#reminderSettingsStatus:not(:empty) { margin: 8px 0 0; }

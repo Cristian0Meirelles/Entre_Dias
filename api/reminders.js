@@ -1,3 +1,4 @@
+import { REMINDER_METADATA_KEY, normalizeReminderDays } from '../reminder-settings.js';
 import webpush from 'web-push';
 import { createClient } from '@supabase/supabase-js';
 
@@ -93,12 +94,15 @@ export default async function handler(req, res) {
       const { user_id, endpoint } = subscription;
       try {
         if (!counts.has(user_id)) {
+          const { data: account, error: accountError } = await db.auth.admin.getUserById(user_id);
+          if (accountError || !account?.user) throw accountError || Error('Conta não encontrada');
+          const reminderDays = normalizeReminderDays(account.user.user_metadata?.[REMINDER_METADATA_KEY]);
           const tasks = await allRows(() => db.from('agenda_items').select('payload')
             .eq('user_id', user_id).like('item_key', 'task:%').order('item_key'));
           counts.set(user_id, tasks.filter(({ payload }) => {
             const task = payload?.value;
             return task && !task.done &&
-              [0, 3, 5, 7].includes((Date.parse(task.date) - Date.parse(day)) / 86400000);
+              reminderDays.includes((Date.parse(task.date) - Date.parse(day)) / 86400000);
           }).length);
         }
         const count = counts.get(user_id);
