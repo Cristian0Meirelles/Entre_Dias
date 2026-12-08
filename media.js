@@ -7,6 +7,8 @@ async function prepareMedia(requestPersistence = false) {
   const status = $('mediaStatus');
   const button = $('prepareMedia');
   button.disabled = true;
+  button.textContent = 'Verificando arquivos…';
+  status.textContent = 'Verificando voz e imagens neste aparelho…';
   preparation = (async () => {
     try {
       const response = await fetch('./media-assets.json');
@@ -19,8 +21,12 @@ async function prepareMedia(requestPersistence = false) {
         await cache.add(asset);
       }
       status.textContent = 'Voz e leitor de imagens salvos neste aparelho.';
+      button.textContent = 'Verificar arquivos salvos';
+      return true;
     } catch {
       status.textContent = 'Preparação incompleta. Abra o app com internet e tente novamente.';
+      button.textContent = 'Tentar preparar novamente';
+      return false;
     } finally {
       preparation = null;
       button.disabled = false;
@@ -29,7 +35,9 @@ async function prepareMedia(requestPersistence = false) {
   return preparation;
 }
 
-$('prepareMedia').onclick = () => prepareMedia(true);
+$('prepareMedia').onclick = async () => {
+  if (await prepareMedia(true)) toast('Voz e imagens prontas para uso offline.');
+};
 window.addEventListener('online', () => {
   if (!document.body.classList.contains('auth-pending')) prepareMedia();
 });

@@ -126,6 +126,9 @@ function saveWidgetURL(path) {
 function setWidgetURL(path) {
   const valid = typeof path === 'string' && /^\/agenda\/[A-Za-z0-9_-]{43}\.ics$/.test(path);
   $('widgetURL').value = valid ? new URL(path, location.origin).href : '';
+  const subscribe = $('subscribeFeed');
+  if (valid) subscribe.href = $('widgetURL').value.replace(/^https?:/, 'webcal:');
+  else subscribe.removeAttribute('href');
   $('widgetLink').hidden = !valid;
   $('widgetFeed').textContent = valid ? 'Gerar novo link' : 'Gerar link de assinatura';
   return valid;
@@ -164,7 +167,7 @@ async function manageWidget(method) {
     if (sessionEpoch !== epoch) return;
     if (!setWidgetURL(path)) throw Error('O servidor retornou um link de assinatura inválido.');
     saveWidgetURL(path);
-    state.textContent = 'Link pronto. Toque em Copiar link.';
+    state.textContent = 'Link pronto. Toque em Assinar no iPhone ou copie o endereço.';
   } catch (error) {
     if (sessionEpoch === epoch) state.textContent = error.message;
   } finally {

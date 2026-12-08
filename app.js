@@ -94,7 +94,45 @@ function icsEscape(v){return String(v||'').replace(/\\/g,'\\\\').replace(/\n/g,'
 function fold(line){let out='',n=0;for(let c of line){let size=new TextEncoder().encode(c).length;if(n+size>75){out+='\r\n ';n=1}out+=c;n+=size}return out}
 function makeICS(tasks){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Entre Dias//Agenda//PT-BR','CALSCALE:GREGORIAN'];for(let t of tasks.filter(t=>!t.done)){let date=t.date.replace(/-/g,''),time=t.time?.replace(':','');lines.push('BEGIN:VEVENT','UID:'+icsEscape(t.id)+'@entredias','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z'),time?'DTSTART:'+date+'T'+time+'00':'DTSTART;VALUE=DATE:'+date,'SUMMARY:'+icsEscape(t.name),'LOCATION:'+icsEscape(t.location),'DESCRIPTION:'+icsEscape(t.notes));for(let n of offsets)lines.push('BEGIN:VALARM','TRIGGER:'+(n?'-P'+n+'D':'PT0M'),'ACTION:DISPLAY','DESCRIPTION:'+icsEscape(t.name),'END:VALARM');lines.push('END:VEVENT')}lines.push('END:VCALENDAR');return lines.map(fold).join('\r\n')+'\r\n'}
 $('ics').onclick=()=>{let a=el('a'),u=URL.createObjectURL(new Blob([makeICS(data.tasks)],{type:'text/calendar;charset=utf-8'}));a.href=u;a.download='entre-dias.ics';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);toast('Importe no calendário do celular e confira os alertas.')};
-let installPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});$('installApp').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null}else toast('Use o menu do navegador para adicionar à tela inicial.')};if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(console.warn);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshReminders()});setInterval(refreshReminders,60000);
+const standaloneMode = matchMedia('(display-mode: standalone)');
+let installPrompt;
+let installedInThisSession = false;
+
+function updateInstallState() {
+  const installed = standaloneMode.matches || navigator.standalone === true || installedInThisSession;
+  $('installStatus').hidden = !installed;
+  $('installHelp').hidden = installed || !!installPrompt;
+  $('installApp').hidden = installed || !installPrompt;
+}
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  updateInstallState();
+});
+window.addEventListener('appinstalled', () => {
+  installedInThisSession = true;
+  installPrompt = null;
+  updateInstallState();
+});
+standaloneMode.addEventListener?.('change', updateInstallState);
+window.addEventListener('pageshow', updateInstallState);
+$('installApp').onclick = async () => {
+  if (!installPrompt) return;
+  const prompt = installPrompt;
+  installPrompt = null;
+  try {
+    await prompt.prompt();
+    if ((await prompt.userChoice).outcome === 'accepted') installedInThisSession = true;
+  } catch {
+    toast('Use o menu do navegador para instalar o Entre Dias.');
+  }
+  updateInstallState();
+};
+updateInstallState();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js').catch(console.warn);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshReminders(); });
+setInterval(refreshReminders, 60000);
 render();refreshReminders();showPage('home');
 
 // Entrada rápida e atalhos: nenhum áudio é enviado sem ação explícita.
