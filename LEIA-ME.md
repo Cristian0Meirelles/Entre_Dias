@@ -24,6 +24,8 @@ A publicação pode reaproveitar os modelos que já estão no pacote. Para recon
 
 - Áudio de até 20 MB e 3 minutos. M4A/AAC, MP3 e WAV são preferíveis para uso entre plataformas. O app também abre FLAC, WebM e Ogg/Opus quando o navegador ou o leitor integrado consegue decodificar o arquivo. Arquivos Ogg têm leitor alternativo local. Revise o texto reconhecido antes de salvar.
 - Imagens de até 20 MB para OCR. JPEG, PNG, WebP, GIF, BMP e HEIC/HEIF. A leitura usa o primeiro quadro de imagens animadas.
+- Documentos em PDF (inclusive digitalizados, até 30 páginas), Word `.docx`, Excel `.xlsx` ou `.xls`, planilhas `.ods`, CSV/TSV, texto `.txt`, e-mails `.eml` e convites `.ics`. Em **Lançar → Arquivo**, selecione o arquivo de até 20 MB. Também pode colar o texto ou enviar uma captura de e-mail ou convite.
+- Os arquivos são lidos localmente. A agenda recebe as sugestões selecionadas após **Salvar**. Confira títulos, datas, horários e notas extraídos, especialmente em documentos escaneados e convites recorrentes.
 - Backups em JSON no formato do Entre Dias. A importação substitui os dados atuais após confirmação.
 - Exportação de compromissos e lembretes em iCalendar (`.ics`). Para atualizações automáticas, use a assinatura privada do Calendário.
 

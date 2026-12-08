@@ -4,6 +4,8 @@ import { modelAssets, prepareModel } from './prepare-model.mjs';
 
 await Promise.all([prepareModel(), mkdir('dist', { recursive: true })]);
 const vendor = {
+  'pdf.min.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
+  'pdf.worker.min.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   'ort-wasm-simd-threaded.mjs': 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
   'ort-wasm-simd-threaded.wasm': 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
   'tesseract.min.js': 'node_modules/tesseract.js/dist/tesseract.min.js',
@@ -30,9 +32,13 @@ await Promise.all([
     entryPoints: ['codec-worker.js'], bundle: true, minify: true,
     format: 'esm', target: 'safari16.4', outfile: 'dist/vendor/codec-worker.js'
   }),
+  build({
+    entryPoints: ['document-worker.js'], bundle: true, minify: true,
+    format: 'esm', target: 'safari16.4', outfile: 'dist/vendor/document-worker.js'
+  }),
   build({ entryPoints: ['cloud.js'], bundle: true, minify: true, target: 'safari16.4', outfile: 'dist/cloud.js' }),
 ]);
 await writeFile('dist/media-assets.json', JSON.stringify([
-  ...modelAssets, 'vendor/transformers.js', 'vendor/codec-worker.js', ...Object.keys(vendor).map(name => 'vendor/' + name),
+  ...modelAssets, 'vendor/transformers.js', 'vendor/codec-worker.js', 'vendor/document-worker.js', ...Object.keys(vendor).map(name => 'vendor/' + name),
   'ocr/lang/por.traineddata.gz', 'ocr/lang/eng.traineddata.gz'
 ]));

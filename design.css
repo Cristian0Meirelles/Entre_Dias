@@ -388,3 +388,6 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
   min-height: 1.2em;
   text-align: start;
 }
+
+.app-standalone, .app-standalone :is(dialog, .splash) { touch-action: pan-x pan-y; }
+.attachment-help { font-size: 13px; margin: 12px 0; }

@@ -13,9 +13,19 @@ function extract(line,now=new Date()){
  let category=/\b(tcc|prova|faculdade|aula|trabalho academico|seminario)\b/.test(n)?'Faculdade':/\b(reuniao|cliente|empresa|escritorio)\b/.test(n)?'Trabalho':/\b(medico|consulta|remedio|dentista|exame)\b/.test(n)?'Saúde':/\b(mercado|limpar|lavar)\b/.test(n)?'Casa':'Pessoal';return {name:text,date,time,category,priority:/\b(urgente|prioridade alta)\b/.test(n)?'Alta':'Normal',warning:warning||(!date?'Sem data identificada; escolha uma.':'')};}
 function interpretText(raw,now=new Date()){
  const n=norm(raw), lines=raw.split(/\n+/).map(x=>x.trim()).filter(Boolean);
- const link=extractLink(raw);
+ const link=raw.match(/https?:\/\/teams\.(?:microsoft\.com|live\.com)\/[^\s<>]+/i)?.[0] || extractLink(raw);
  const location=lines.find(x=>/^local\s*:/i.test(x))?.replace(/^local\s*:\s*/i,'')||'';
  const address=lines.find(x=>/\b(?:CLS|SCLS|CLN|SCLN|Rua|Avenida|Av\.|Quadra|Endereço)\s*[: ]?\s*\d/i.test(x))||'';
+ const subject = lines.find(line => /^(?:assunto|subject)\s*:/i.test(line));
+ const meetingDate = lines.find(line => /^(?:data|quando|when|in[ií]cio|start)\s*:/i.test(line)) ||
+   lines.find(line => line !== subject && /\b(?:reuni[aã]o|meeting|teams)\b/i.test(line)) ||
+   lines.find(line => line !== subject && /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}|\d{1,2} de \p{L}+)\b/u.test(line));
+ if (subject && meetingDate && !/anivers[aá]rio|confirme|confirmar presen[cç]a/i.test(raw)) {
+  const hours = lines.find(line => /^(?:hor[aá]rio|time)\s*:/i.test(line)) || '';
+  const title = subject.replace(/^[^:]+:\s*/, '');
+  const event = extract(meetingDate + ' ' + hours, now);
+  if (title) return [{...event, name:title, notes:raw, location, link, kind:'Evento'}];
+ }
  if(/anivers[aá]rio|birthday|convite|convido/i.test(raw)&& /\d{1,2}[\/.|]\d{1,2}|\bdia\s+\d/i.test(raw)){
   const inviteLines = lines.filter(line => !/\b(?:confirme|confirmar|confirma[cç][aã]o)\b/i.test(line));
   const dateLine=inviteLines.find(x=>/^data\s*:/i.test(x))||inviteLines.find(x=>/\d{1,2}[\/.|]\d{1,2}|\bdia\s+\d/i.test(x))||raw;
@@ -47,16 +57,183 @@ function interpretText(raw,now=new Date()){
  }
  return raw.split(/\n+|;+/).map(x=>x.trim()).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x)).map(line=>{let d=extract(line,now);let m=line.match(/\btrabalho de (.+?)(?=\s+(?:entrega|at[eé]|dia|amanh[aã])\b|$)/i);if(m&&/\btcc\b/i.test(line))d.name='Trabalho de '+m[1].trim();d.name=d.name.replace(/\bTcc\b/g,'TCC').replace(/\bprof\b/gi,'professora').replace(/\s+entrega$/i,'').trim();d.kind=/entrega|prazo|at[eé] dia/i.test(line)?'Prazo':'Tarefa';d.notes=line;d.location='';d.link='';return d}).filter(d=>d.name);
 }
-let draftRows=[];function buildDrafts(){let lines=interpretText($('inbox').value);$('drafts').replaceChildren();draftRows=[];for(let d of lines){if(!d.name)continue;let r=el('div',undefined,'draft'),check=el('input');check.type='checkbox';check.checked=true;let title=el('input');title.value=d.name;title.setAttribute('aria-label','Título da tarefa');let date=el('input');date.type='date';date.value=d.date;let time=el('input');time.type='time';time.value=d.time;let cat=el('select');['Faculdade','Trabalho','Pessoal','Saúde','Casa','Outros'].forEach(x=>cat.append(new Option(x,x)));cat.value=d.category;let top=el('div',undefined,'row');top.append(check,title);let bottom=el('div',undefined,'date-time-fields'),dateLabel=el('label','Data'),timeLabel=el('label');let timeCaption=el('span','Horário ');timeCaption.append(el('small','(opcional)'));dateLabel.append(date);timeLabel.append(timeCaption,time);bottom.append(dateLabel,timeLabel);let loc=el('input'),link=el('input'),notes=el('textarea');loc.placeholder='Local / endereço';loc.value=d.location||'';link.placeholder='Link do local';link.value=d.link||'';notes.placeholder='Observações';notes.value=d.notes||'';r.append(el('div',d.kind||'Tarefa','muted'),top,bottom,cat,loc,link,notes,el('div',d.warning,'muted warn'));$('drafts').append(r);draftRows.push({check,title,date,time,cat,loc,link,notes,d})}$('saveDrafts').hidden=!draftRows.length;$('smartStatus').textContent=draftRows.length?`${draftRows.length} sugestões. Confira títulos, datas e horários.`:'Nenhuma tarefa reconhecida.'}
+let draftRows = [];
+let importedReview;
+function buildDrafts(){
+let lines=importedReview?.text===$('inbox').value?importedReview.events:interpretText($('inbox').value);
+const limited=lines.length>150;
+lines=lines.slice(0,150);$('drafts').replaceChildren();draftRows=[];for(let d of lines){if(!d.name)continue;let r=el('div',undefined,'draft'),check=el('input');check.type='checkbox';check.checked=true;let title=el('input');title.value=d.name;title.setAttribute('aria-label','Título da tarefa');let date=el('input');date.type='date';date.value=d.date;let time=el('input');time.type='time';time.value=d.time;let cat=el('select');['Faculdade','Trabalho','Pessoal','Saúde','Casa','Outros'].forEach(x=>cat.append(new Option(x,x)));cat.value=d.category;let top=el('div',undefined,'row');top.append(check,title);let bottom=el('div',undefined,'date-time-fields'),dateLabel=el('label','Data'),timeLabel=el('label');let timeCaption=el('span','Horário ');timeCaption.append(el('small','(opcional)'));dateLabel.append(date);timeLabel.append(timeCaption,time);bottom.append(dateLabel,timeLabel);let loc=el('input'),link=el('input'),notes=el('textarea');loc.placeholder='Local / endereço';loc.value=d.location||'';link.placeholder='Link do local';link.value=d.link||'';notes.placeholder='Observações';notes.value=d.notes||'';r.append(el('div',d.kind||'Tarefa','muted'),top,bottom,cat,loc,link,notes,el('div',d.warning,'muted warn'));$('drafts').append(r);draftRows.push({check,title,date,time,cat,loc,link,notes,d})}$('saveDrafts').hidden=!draftRows.length;$('smartStatus').textContent=draftRows.length===1?'1 sugestão. Confira os detalhes.':draftRows.length?`${draftRows.length} sugestões. Confira títulos, datas e horários.`:'Nenhuma tarefa reconhecida.';if(limited)$('smartStatus').textContent+=' Apenas as primeiras 150 sugestões foram abertas. Para revisar o restante, use o texto original em partes.'}
 $('interpret').onclick=buildDrafts;$('saveDrafts').onclick=()=>{let rows=draftRows.filter(r=>r.check.checked);if(!rows.length)return;if(rows.some(r=>!r.date.value||!r.title.value.trim())){$('smartStatus').textContent='Preencha o título e a data de todas as tarefas selecionadas.';return}let added=0;for(let r of rows){let t={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),name:r.title.value.trim(),date:r.date.value,time:r.time.value,category:r.cat.value,priority:r.d.priority,location:r.loc.value,link:r.link.value,notes:r.notes.value,kind:r.d.kind,done:false};if(!data.tasks.some(x=>x.name===t.name&&x.date===t.date&&x.time===t.time)){data.tasks.push(t);added++}}save();mode='days';choose(rows[0].date.value);$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('clearInbox').click();showPage('agenda');toast(`${added} tarefa(s) adicionada(s). Duplicatas ignoradas.`);refreshReminders()};
-let photoUrl,ocrBusy=false,job=0,activeWorker=null,lastPhoto=null;
+let photoUrl, ocrBusy = false, job = 0, activeWorker = null, lastPhoto = null, stopDocument;
 const timeout=(p,ms)=>new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(Error('Tempo limite excedido')),ms);p.then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)})});
-function busy(on){ocrBusy=on;$('interpret').disabled=on;$('pick').disabled=on;$('ocrProgress').hidden=!on;$('cancelOCR').hidden=!on;$('retryOCR').hidden=on||!lastPhoto;}
-function cancelScan(){job++;let w=activeWorker;activeWorker=null;if(w)Promise.resolve(w.terminate()).catch(()=>{});busy(false);$('smartStatus').textContent='Leitura cancelada. Você pode tentar novamente ou colar o texto.';}
-let loader;function loadOCR(){if(window.Tesseract)return Promise.resolve();if(!loader)loader=timeout(new Promise((resolve,reject)=>{let sc=document.createElement('script');sc.src='./vendor/tesseract.min.js';sc.onload=resolve;sc.onerror=()=>reject(Error('Falha ao carregar biblioteca'));document.head.append(sc)}),25000).catch(e=>{loader=null;throw e});return loader;}
-async function scan(file){if(!file)return;if(!isImage(file)){$('smartStatus').textContent='Escolha uma imagem em PNG, JPEG, WebP, GIF, BMP ou HEIC.';return;}if(ocrBusy)cancelScan();lastPhoto=file;let id=++job,w;busy(true);if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(file);$('preview').src=photoUrl;$('preview').hidden=false;$('ocrBar').removeAttribute('value');$('smartStatus').textContent='Carregando leitor de imagens…';try{let image=await timeout(imageForOCR(file,photoUrl),35000);if(id!==job)return;await loadOCR();if(id!==job)return;let p=Tesseract.createWorker('por+eng',1,{langPath:new URL('./ocr/lang/',location.href).href.replace(/\/$/,''),gzip:true,workerPath:'./vendor/worker.min.js',corePath:new URL('./vendor/tesseract-core-lstm.wasm.js',location.href).href,logger:m=>{if(id!==job)return;let stages={'loading tesseract core':'Carregando motor','initializing tesseract':'Inicializando motor','loading language traineddata':'Carregando português e inglês locais','initializing api':'Preparando reconhecimento','recognizing text':'Reconhecendo texto'};$('smartStatus').textContent=(stages[m.status]||m.status)+' · '+Math.round((m.progress||0)*100)+'%';$('ocrBar').value=m.progress||0}});p.then(worker=>{if(id!==job)worker.terminate().catch(()=>{})},()=>{});w=await timeout(p,90000);if(id!==job){await w.terminate();return}activeWorker=w;let result=await timeout(w.recognize(image),90000);if(id!==job)return;let txt=result.data.text.trim();if(!txt)throw Error('Nenhum texto encontrado');$('inbox').value+=($('inbox').value?'\n':'')+txt;buildDrafts();$('smartStatus').textContent='Imagem lida. Revise o texto e os compromissos extraídos.'}catch(e){if(id===job){job++;$('smartStatus').textContent='Não foi possível concluir a leitura: '+(e.message||'falha desconhecida')+'. Tente novamente ou cole o texto.';busy(false)}}finally{if(w)Promise.resolve(w.terminate()).catch(()=>{});if(id===job){activeWorker=null;busy(false)}}}
-$('cancelOCR').onclick=cancelScan;$('retryOCR').onclick=()=>scan(lastPhoto);
-$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
+function busy(on) {
+  ocrBusy = on;
+  $('interpret').disabled = $('pick').disabled = on;
+  $('ocrProgress').hidden = $('cancelOCR').hidden = !on;
+  $('retryOCR').hidden = on || !lastPhoto;
+}
+function cancelScan() {
+  job++;
+  const worker = activeWorker;
+  activeWorker = null;
+  if (worker) Promise.resolve(worker.terminate()).catch(() => {});
+  stopDocument?.();
+  stopDocument = null;
+  busy(false);
+  $('smartStatus').textContent = 'Leitura cancelada.';
+}
+let loader;
+function loadOCR() {
+  if (window.Tesseract) return Promise.resolve();
+  loader ??= timeout(new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = './vendor/tesseract.min.js';
+    script.onload = resolve;
+    script.onerror = () => reject(Error('Falha ao carregar o leitor de imagens'));
+    document.head.append(script);
+  }), 25000).catch(error => { loader = null; throw error; });
+  return loader;
+}
+async function createOCR(id) {
+  await loadOCR();
+  if (id !== job) return null;
+  const pendingWorker = Tesseract.createWorker('por+eng', 1, {
+    langPath: new URL('./ocr/lang/', location.href).href.replace(/\/$/, ''),
+    gzip: true, workerPath: './vendor/worker.min.js',
+    corePath: new URL('./vendor/tesseract-core-lstm.wasm.js', location.href).href,
+    logger: message => {
+      if (id === job) $('ocrBar').value = message.progress || 0;
+    }
+  });
+  pendingWorker.then(worker => { if (id !== job) worker.terminate().catch(() => {}); }, () => {});
+  const worker = await timeout(pendingWorker, 90000);
+  if (id !== job) return null;
+  activeWorker = worker;
+  return worker;
+}
+function appendImport(text, events = []) {
+  const inbox = $('inbox');
+  const before = inbox.value;
+  if (events.length) {
+    const prior = importedReview?.text === before ? importedReview.events : interpretText(before);
+    importedReview = { text: [before, text].filter(Boolean).join('\n'), events: [...prior, ...events] };
+    inbox.value = importedReview.text;
+  } else {
+    inbox.value = [before, text].filter(Boolean).join('\n');
+    if (importedReview?.text === before) {
+      importedReview = { text: inbox.value, events: [...importedReview.events, ...interpretText(text)] };
+    }
+  }
+  buildDrafts();
+}
+function readWithDocumentWorker(file, kind) {
+  const worker = new Worker('./vendor/document-worker.js', { type: 'module' });
+  const reading = new Promise((resolve, reject) => {
+    worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data);
+    worker.onerror = () => reject(Error('Falha ao abrir o leitor de documentos.'));
+    stopDocument = () => { worker.terminate(); reject(Error('Leitura cancelada.')); };
+    worker.postMessage({ kind, file });
+  });
+  return timeout(reading, 45000).finally(() => worker.terminate());
+}
+async function readPDF(file, id) {
+  const pdf = await import('./vendor/pdf.min.mjs');
+  if (id !== job) return '';
+  pdf.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', location.href).href;
+  const loading = pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, useSystemFonts: true });
+  if (id !== job) { await loading.destroy(); return ''; }
+  stopDocument = () => { loading.destroy().catch(() => {}); };
+  try {
+    const documentPDF = await timeout(loading.promise, 45000);
+    if (documentPDF.numPages > 30) throw Error('O PDF tem mais de 30 páginas. Envie apenas as páginas relevantes.');
+    const parts = [];
+    for (let number = 1; number <= documentPDF.numPages && id === job; number++) {
+      $('smartStatus').textContent = 'Lendo página ' + number + ' de ' + documentPDF.numPages + '…';
+      const page = await documentPDF.getPage(number);
+      const layer = await page.getTextContent();
+      let text = layer.items.map(item => (item.str || '') + (item.hasEOL ? '\n' : ' ')).join('').trim();
+      if (!text) {
+        const viewport = page.getViewport({ scale: Math.min(2, 1900 / Math.max(page.view[2] - page.view[0], page.view[3] - page.view[1])) });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const worker = activeWorker || await createOCR(id);
+        if (!worker || id !== job) return '';
+        text = (await timeout(worker.recognize(canvas), 90000)).data.text.trim();
+        canvas.width = canvas.height = 1;
+      }
+      page.cleanup();
+      if (text) parts.push(text);
+    }
+    return parts.join('\n\n');
+  } finally {
+    await loading.destroy().catch(() => {});
+  }
+}
+async function scan(file) {
+  if (!file) return;
+  if (file.size > 20 * 1024 * 1024) {
+    $('smartStatus').textContent = 'Escolha um arquivo com até 20 MB.';
+    return;
+  }
+  if (ocrBusy) cancelScan();
+  lastPhoto = file;
+  const id = ++job;
+  const kind = file.name.split('.').pop().toLowerCase();
+  busy(true);
+  $('ocrBar').removeAttribute('value');
+  $('smartStatus').textContent = 'Preparando leitura…';
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = null;
+  $('preview').hidden = true;
+  $('preview').removeAttribute('src');
+  try {
+    let result;
+    if (isImage(file)) {
+      photoUrl = URL.createObjectURL(file);
+      $('preview').src = photoUrl;
+      $('preview').hidden = false;
+      const image = await timeout(imageForOCR(file, photoUrl), 35000);
+      if (id !== job) return;
+      const worker = await createOCR(id);
+      if (!worker || id !== job) return;
+      result = { text: (await timeout(worker.recognize(image), 90000)).data.text.trim() };
+    } else if (kind === 'pdf') {
+      result = { text: await readPDF(file, id) };
+    } else {
+      result = await readWithDocumentWorker(file, kind);
+    }
+    if (id !== job) return;
+    if (!result.text && !result.events?.length) throw Error('Nenhum texto ou compromisso encontrado.');
+    if (result.text.length > 200000 || result.events?.length > 150) throw Error('O arquivo tem conteúdo demais. Envie em partes.');
+    let events = result.events;
+    if (!events?.length && !isImage(file)) {
+      const suggestions = interpretText(result.text);
+      const dated = suggestions.filter(item => item.date);
+      events = dated.length ? dated : [{
+        name: file.name.replace(/\.[^.]+$/, ''), date: '', time: '', category: 'Outros',
+        kind: 'Tarefa', priority: 'Normal', notes: result.text,
+        location: '', link: '', warning: 'Sem data identificada; escolha uma antes de salvar.'
+      }];
+    }
+    appendImport(result.text, events);
+  } catch (error) {
+    if (id === job) $('smartStatus').textContent = 'Não foi possível ler o arquivo. ' + error.message;
+  } finally {
+    if (id === job) {
+      // Invalidates any OCR worker that finishes starting after a timeout.
+      job++;
+      activeWorker?.terminate().catch(() => {});
+      activeWorker = null;
+      stopDocument = null;
+      busy(false);
+    }
+  }
+}
+$('cancelOCR').onclick = cancelScan;
+$('retryOCR').onclick = () => scan(lastPhoto);
+$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;importedReview=null;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
 
 function extractLink(raw){let m=raw.match(/https?:\/\/[^\s]+/i);if(!m)return '';let url=m[0];if(/^https?:\/\/maps\.app\.goo\.gl\//i.test(url)&&!url.includes('?')){let tail=raw.slice(m.index+url.length).match(/^\s*\n\s*([A-Za-z0-9_-]{4,}(?:\?[^\s]+)?)(?=\s|$)/);if(tail&&(/\?/.test(tail[1])||tail[1].length>=8))url+=tail[1]}return url.replace(/[.,;]+$/,'')}
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -202,7 +379,8 @@ function openAttachment(file) {
     voicePanel();
     return setAudio(file);
   }
-  $('smartStatus').textContent = 'Escolha um arquivo de áudio ou imagem compatível.';
+  if (/\.(pdf|docx|xlsx|xls|ods|csv|tsv|txt|eml|ics)$/i.test(file.name)) return scan(file);
+  $('smartStatus').textContent = 'Formato indisponível. Use PDF, DOCX, Excel, CSV, EML, ICS, TXT, áudio ou imagem.';
 }
 
 function setAudio(blob) {

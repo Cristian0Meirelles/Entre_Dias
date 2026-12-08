@@ -1,8 +1,8 @@
-const SHELL = 'entre-dias-v23';
+const SHELL = 'entre-dias-v24';
 const MEDIA = 'entre-dias-media-v1';
 const ASSETS = [
-  './index.html', './app.js?v=23', './media.js?v=23', './cloud.js?v=23', './config.js', './whisper-worker.js',
-  './design.css?v=23', './manifest.webmanifest', './light-streak.svg', './name.webp',
+  './index.html', './app.js?v=24', './media.js?v=24', './cloud.js?v=24', './config.js', './whisper-worker.js',
+  './design.css?v=24', './manifest.webmanifest', './light-streak.svg', './name.webp',
   './wordmark.webp', './orchid-top.webp', './orchid-bottom.webp', './orchid-accent.webp',
   './favicon.svg', './favicon.ico', './icon-192.png', './icon-512.png', './media-assets.json'
 ];
