@@ -268,7 +268,6 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
 .voice-dictation p { font-size: 14px; }
 .launch-label { display: block; margin: 16px 0 8px; }
 .smart .draft { min-width: 0; padding: 14px; border: 1px solid #ddbae52b; border-radius: 14px; background: #141323; margin-bottom: 12px; }
-.smart .draft .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .smart .draft :is(input:not([type=checkbox]), select, textarea), .smart #inbox { width: 100%; min-width: 0; box-sizing: border-box; }
 .smart .draft .row { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .bottomnav button#navLaunch i { box-shadow: none; background: transparent; border-color: #a889b753; }
@@ -347,3 +346,45 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
 .reminder-custom { display: grid; gap: 6px; margin-top: 6px; }
 .reminder-custom input { width: min(100%, 180px); }
 #reminderSettingsStatus:not(:empty) { margin: 8px 0 0; }
+
+
+.date-time-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.date-time-fields label {
+  display: grid;
+  grid-template-rows: auto 48px;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.date-time-fields small { font-size: 11px; }
+.date-time-fields input {
+  box-sizing: border-box;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 16px;
+  line-height: normal;
+  color-scheme: dark;
+}
+@supports (-webkit-touch-callout: none) {
+  .date-time-fields input {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+.date-time-fields input::-webkit-date-and-time-value {
+  margin: 0;
+  min-height: 1.2em;
+  text-align: start;
+}
