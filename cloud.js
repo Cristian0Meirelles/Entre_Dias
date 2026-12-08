@@ -6,17 +6,17 @@ const gate=$('splash'),f=$('privateLogin'),msg=$('privateLoginStatus'),enterButt
 function lock(){document.body.classList.add('auth-pending');showSplash();}
 function unlock(){document.body.classList.remove('auth-pending');f.hidden=true;enterButton.hidden=false;}
 lock();
-if(!cfg.url||!cfg.publishableKey){msg.textContent='Configure o arquivo config.js para conectar a agenda.';f.querySelector('button').disabled=true;return;}
+if(!cfg.url||!cfg.publishableKey){msg.textContent='Configure o arquivo config.js para conectar a agenda.';f.querySelector('button[type=submit]').disabled=true;return;}
 let syncTimer;let client,user=null,busy=false,again=false,baseline={},pending={},storageKey='',sessionEpoch=0;const snapshot=()=>Object.fromEntries([...data.tasks.map(t=>['task:'+t.id,{kind:'task',value:t}]),...Object.entries(data.notes).map(([k,v])=>['note:'+k,{kind:'note',value:v}])].map(([k,v])=>[k,JSON.parse(JSON.stringify(v))]));const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function persist(){localStorage.setItem(storageKey,JSON.stringify({baseline,pending}));}
 function apply(rows){const items=Object.entries(rows);data={tasks:items.filter(([k,v])=>k.startsWith('task:')&&v?.kind==='task'&&v.value?.id).map(([,v])=>v.value),notes:Object.fromEntries(items.filter(([k,v])=>k.startsWith('note:')&&v?.kind==='note').map(([k,v])=>[k.slice(5),v.value]))};render();refreshReminders();}
 function capture(){let next=snapshot();for(let k of new Set([...Object.keys(baseline),...Object.keys(next)])){if(!eq(baseline[k],next[k]))pending[k]=next[k]??null;}baseline=next;persist();}
 save=function(){if(!user)return;try{capture();status('Alterações guardadas neste aparelho; sincronizando…');$('saved').textContent='Salvo localmente; sincronização pendente.';clearTimeout(syncTimer);syncTimer=setTimeout(sync,400);}catch(e){status('Falha ao guardar alterações: '+e.message);}};
 async function sync(){if(!user)return;if(busy){again=true;return;}busy=true;let epoch=sessionEpoch,uid=user.id;try{for(const [k,v] of Object.entries(pending)){const q=v===null?client.from('agenda_items').delete().eq('user_id',uid).eq('item_key',k):client.from('agenda_items').upsert({user_id:uid,item_key:k,payload:v,updated_at:new Date().toISOString()});let {error}=await q;if(epoch!==sessionEpoch)return;if(error)throw error;if(eq(pending[k],v))delete pending[k];persist();}let remote={},from=0;while(true){let {data:rows,error}=await client.from('agenda_items').select('item_key,payload').eq('user_id',uid).order('item_key').range(from,from+499);if(epoch!==sessionEpoch)return;if(error)throw error;for(let r of rows)remote[r.item_key]=r.payload;if(rows.length<500)break;from+=500;}for(let [k,v] of Object.entries(pending)){if(v===null)delete remote[k];else remote[k]=v;}baseline=remote;persist();if(!eq(snapshot(),remote))apply(remote);status('Sincronizado · '+new Date().toLocaleTimeString('pt-BR'));$('saved').textContent='Sincronizado com a nuvem.';}catch(e){if(epoch===sessionEpoch)status('Sem sincronização: '+e.message+'. Alterações locais preservadas.');}finally{busy=false;if(again){again=false;sync();}}}
-async function enter(u,offline=false,animateEntry=false){sessionEpoch++;user=u;if(!offline)localStorage.setItem(offlineKey,u.id);storageKey='entre-dias-cloud:'+u.id;let previous;try{previous=JSON.parse(localStorage.getItem(storageKey));}catch{}baseline=previous?.baseline||{};pending=previous?.pending||{};if(!previous){let old={tasks:[],notes:{}};try{old=JSON.parse(localStorage.getItem('entre-dias-v1')||'{"tasks":[],"notes":{}}')}catch{};if((old.tasks?.length||Object.keys(old.notes||{}).length)&&confirm('Importar dados locais anteriores para esta conta?')){data=old;capture();}}apply(baseline);unlock();if(animateEntry)closeSplash();else gate.hidden=true;setTimeout(()=>prepareMedia(),1200);refreshPushStatus();if(!offline)await sync();else status('Sem conexão. Alterações serão sincronizadas ao reconectar.');}
+async function enter(u,offline=false,animateEntry=false){sessionEpoch++;user=u;if(!offline)localStorage.setItem(offlineKey,u.id);storageKey='entre-dias-cloud:'+u.id;let previous;try{previous=JSON.parse(localStorage.getItem(storageKey));}catch{}baseline=previous?.baseline||{};pending=previous?.pending||{};if(!previous){let old={tasks:[],notes:{}};try{old=JSON.parse(localStorage.getItem('entre-dias-v1')||'{"tasks":[],"notes":{}}')}catch{};if((old.tasks?.length||Object.keys(old.notes||{}).length)&&confirm('Importar dados locais anteriores para esta conta?')){data=old;capture();}}apply(baseline);restoreWidgetURL();unlock();if(animateEntry)closeSplash();else gate.hidden=true;setTimeout(()=>prepareMedia(),1200);refreshPushStatus();if(!offline)await sync();else status('Sem conexão. Alterações serão sincronizadas ao reconectar.');}
 try{client=createClient(cfg.url,cfg.publishableKey);let {data:{session}}=await client.auth.getSession();if(!navigator.onLine&&localStorage.getItem(offlineKey)){await enter({id:localStorage.getItem(offlineKey)},true);}else if(session){const {data:verified,error}=await client.auth.getUser();if(!error&&verified.user?.app_metadata?.entre_dias_private===true){await enter(verified.user);if(!action&&!sessionStorage.getItem('entre-dias-welcome'))showSplash();}else {await client.auth.signOut({scope:'local'});localStorage.removeItem(offlineKey);msg.textContent='Entre novamente para acessar sua agenda.';}}}catch(e){msg.textContent='Não foi possível conectar: '+e.message;}
-f.onsubmit=async e=>{e.preventDefault();if(!client){msg.textContent='Conexão indisponível; recarregue.';return;}let b=f.querySelector('button');b.disabled=true;msg.textContent='Abrindo sua agenda…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:f.elements.username.value,password:f.elements.password.value})});let j;try{j=await r.json();}catch{throw Error('O login precisa do Vercel ou do vercel dev.');}if(!r.ok)throw Error(j.error||'Não foi possível entrar.');const {data:session,error}=await client.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});if(error)throw error;if(session.user?.app_metadata?.entre_dias_private!==true)throw Error('Conta não autorizada.');f.reset();msg.textContent='';await enter(session.user,false,true);}catch(e){msg.textContent=e.message;}finally{b.disabled=false;}};
-$('cloudSync').onclick=sync;$('cloudLogout').onclick=async()=>{if(!user)return;if(Object.keys(pending).length){await sync();if(Object.keys(pending).length){alert('Ainda existem alterações pendentes. Exporte um backup antes de sair.');return;}}if(!confirm('Sair da conta? O cache privado será removido deste aparelho.'))return;sessionEpoch++;let k=storageKey;user=null;await clearPush();await client.auth.signOut({scope:'local'});localStorage.removeItem(k);localStorage.removeItem(offlineKey);$('clearInbox').click();$('widgetURL').value='';$('widgetURL').hidden=$('subscribeFeed').hidden=true;$('subscribeFeed').removeAttribute('href');$('widgetStatus').textContent='';data={tasks:[],notes:{}};baseline={};pending={};render();lock();};
+f.onsubmit=async e=>{e.preventDefault();if(!client){msg.textContent='Conexão indisponível; recarregue.';return;}let b=f.querySelector('button[type=submit]');b.disabled=true;msg.textContent='Abrindo sua agenda…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:f.elements.username.value,password:f.elements.password.value})});let j;try{j=await r.json();}catch{throw Error('O login precisa do Vercel ou do vercel dev.');}if(!r.ok)throw Error(j.error||'Não foi possível entrar.');const {data:session,error}=await client.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});if(error)throw error;if(session.user?.app_metadata?.entre_dias_private!==true)throw Error('Conta não autorizada.');f.reset();msg.textContent='';await enter(session.user,false,true);}catch(e){msg.textContent=e.message;}finally{b.disabled=false;}};
+$('cloudSync').onclick=sync;$('cloudLogout').onclick=async()=>{if(!user)return;if(Object.keys(pending).length){await sync();if(Object.keys(pending).length){alert('Ainda existem alterações pendentes. Exporte um backup antes de sair.');return;}}if(!confirm('Sair da conta? O cache privado será removido deste aparelho.'))return;sessionEpoch++;let k=storageKey;saveWidgetURL('');user=null;await clearPush();await client.auth.signOut({scope:'local'});localStorage.removeItem(k);localStorage.removeItem(offlineKey);$('clearInbox').click();setWidgetURL('');$('widgetStatus').textContent='';data={tasks:[],notes:{}};baseline={};pending={};render();lock();};
 window.addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden){sync();refreshPushStatus();}});setInterval(()=>{if(!document.hidden)sync();},30000);
 function pushStatus(message) { $('pushStatus').textContent = message; }
 function supportsPush() {
@@ -115,43 +115,78 @@ $('testPush').onclick = async () => {
   }
 };
 
+function saveWidgetURL(path) {
+  try {
+    const key = 'entre-dias-calendar:' + user.id;
+    if (path) localStorage.setItem(key, path);
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
+function setWidgetURL(path) {
+  const valid = typeof path === 'string' && /^\/agenda\/[A-Za-z0-9_-]{43}\.ics$/.test(path);
+  $('widgetURL').value = valid ? new URL(path, location.origin).href : '';
+  $('widgetLink').hidden = !valid;
+  $('widgetFeed').textContent = valid ? 'Gerar novo link' : 'Gerar link de assinatura';
+  return valid;
+}
+
+function restoreWidgetURL() {
+  let path;
+  try { path = localStorage.getItem('entre-dias-calendar:' + user.id); } catch {}
+  setWidgetURL(path);
+}
+
 async function manageWidget(method) {
   const state = $('widgetStatus');
-  $('widgetFeed').disabled = $('revokeFeed').disabled = true;
+  const creating = method === 'POST';
+  const userId = user?.id;
+  const epoch = sessionEpoch;
+  $('widgetFeed').disabled = $('revokeFeed').disabled = $('copyWidgetURL').disabled = true;
+  state.textContent = creating ? 'Gerando link…' : 'Revogando link…';
   try {
     const { data: { session } } = await client.auth.getSession();
-    if (!session) throw Error('Entre na conta para configurar o widget.');
+    if (!session || session.user.id !== userId) throw Error('Entre na conta para configurar o widget.');
     const response = await fetch('/api/calendar', {
       method,
       headers: { Authorization: 'Bearer ' + session.access_token }
     });
-    if (!response.ok) throw Error('Não foi possível configurar o link do Calendário.');
-    const input = $('widgetURL');
-    const link = $('subscribeFeed');
-    if (method === 'DELETE') {
-      input.value = '';
-      link.removeAttribute('href');
-      input.hidden = link.hidden = true;
-      state.textContent = 'Link revogado. Remova a assinatura antiga no Calendário do iPhone.';
+    if (sessionEpoch !== epoch) return;
+    if (response.status === 401) throw Error('Sessão expirada. Entre de novo para configurar o widget.');
+    if (!response.ok) throw Error('O servidor não conseguiu ' + (creating ? 'gerar' : 'revogar') + ' o link de assinatura. Tente novamente.');
+    if (!creating) {
+      saveWidgetURL('');
+      setWidgetURL('');
+      state.textContent = 'Link revogado. Remova a assinatura antiga no Calendar do iPhone.';
       return;
     }
     const { path } = await response.json();
-    const url = new URL(path, location.origin);
-    input.value = url.href;
-    link.href = url.href.replace(/^https?:/, 'webcal:');
-    input.hidden = link.hidden = false;
-    state.textContent = 'Abra Assinar no iPhone ou cole o link no Calendário → Adicionar calendário → Adicionar assinatura. Guarde o link em particular.';
+    if (sessionEpoch !== epoch) return;
+    if (!setWidgetURL(path)) throw Error('O servidor retornou um link de assinatura inválido.');
+    saveWidgetURL(path);
+    state.textContent = 'Link pronto. Toque em Copiar link.';
   } catch (error) {
-    state.textContent = error.message;
+    if (sessionEpoch === epoch) state.textContent = error.message;
   } finally {
-    $('widgetFeed').disabled = $('revokeFeed').disabled = false;
+    $('widgetFeed').disabled = $('revokeFeed').disabled = $('copyWidgetURL').disabled = false;
   }
 }
 $('widgetFeed').onclick = () => {
-  if (confirm('Gerar link privado? Um link anterior será desativado.')) manageWidget('POST');
+  if (!$('widgetURL').value || confirm('Gerar outro link desativa o anterior. Continuar?')) manageWidget('POST');
 };
 $('revokeFeed').onclick = () => {
   if (confirm('Revogar o link do Calendário?')) manageWidget('DELETE');
 };
-$('widgetURL').onclick = () => $('widgetURL').select();
+$('copyWidgetURL').onclick = async () => {
+  const input = $('widgetURL');
+  if (!input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    $('widgetStatus').textContent = 'Link copiado. Cole em Subscription URL no Calendar.';
+  } catch {
+    input.focus();
+    input.select();
+    $('widgetStatus').textContent = 'Link selecionado. Toque e segure para escolher Copy.';
+  }
+};
 })();

@@ -24,6 +24,16 @@ function fold(line) {
   return result;
 }
 
+function eventURL(value) {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value.trim());
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 function calendar(rows) {
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Entre Dias//Agenda//PT-BR',
@@ -31,15 +41,29 @@ function calendar(rows) {
   ];
   for (const { item_key, payload, updated_at } of rows) {
     const task = payload?.value;
-    if (!task || task.done || !/^\d{4}-\d{2}-\d{2}$/.test(task.date)) continue;
+    if (!task || !/^\d{4}-\d{2}-\d{2}$/.test(task.date)) continue;
     const date = task.date.replace(/-/g, '');
     const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ? task.time.replace(':', '') : '';
+    const updated = new Date(updated_at).toISOString().replace(/[-:]|\.\d{3}/g, '');
     lines.push(
       'BEGIN:VEVENT', 'UID:' + hash(item_key) + '@entredias',
-      'DTSTAMP:' + new Date(updated_at).toISOString().replace(/[-:]|\.\d{3}/g, ''),
+      'DTSTAMP:' + updated, 'LAST-MODIFIED:' + updated,
       time ? 'DTSTART:' + date + 'T' + time + '00' : 'DTSTART;VALUE=DATE:' + date,
-      'SUMMARY:' + escapeText(task.name), 'END:VEVENT'
+      'SUMMARY:' + escapeText(task.name)
     );
+    const description = [
+      task.notes,
+      task.kind ? 'Tipo: ' + task.kind : '',
+      task.category ? 'Categoria: ' + task.category : '',
+      task.priority ? 'Prioridade: ' + task.priority : '',
+      task.done ? 'Concluído no Entre Dias' : ''
+    ].filter(Boolean).join('\n\n');
+    if (description) lines.push('DESCRIPTION:' + escapeText(description));
+    if (task.category) lines.push('CATEGORIES:' + escapeText(task.category));
+    if (task.location) lines.push('LOCATION:' + escapeText(task.location));
+    const link = eventURL(task.link);
+    if (link) lines.push('URL:' + link);
+    lines.push('END:VEVENT');
   }
   return lines.concat('END:VCALENDAR').map(fold).join('\r\n') + '\r\n';
 }

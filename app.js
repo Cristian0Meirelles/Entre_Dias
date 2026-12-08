@@ -17,12 +17,33 @@ function interpretText(raw,now=new Date()){
  const location=lines.find(x=>/^local\s*:/i.test(x))?.replace(/^local\s*:\s*/i,'')||'';
  const address=lines.find(x=>/\b(?:CLS|SCLS|CLN|SCLN|Rua|Avenida|Av\.|Quadra|Endereço)\s*[: ]?\s*\d/i.test(x))||'';
  if(/anivers[aá]rio|birthday|convite|convido/i.test(raw)&& /\d{1,2}[\/.|]\d{1,2}|\bdia\s+\d/i.test(raw)){
-  const dateLine=lines.find(x=>/^data\s*:/i.test(x))||lines.find(x=>/\d{1,2}[\/.|]\d{1,2}[\/.|]\d{4}/.test(x))||raw;
+  const inviteLines = lines.filter(line => !/\b(?:confirme|confirmar|confirma[cç][aã]o)\b/i.test(line));
+  const dateLine=inviteLines.find(x=>/^data\s*:/i.test(x))||inviteLines.find(x=>/\d{1,2}[\/.|]\d{1,2}|\bdia\s+\d/i.test(x))||raw;
   const timeLine=lines.find(x=>/^hor[aá]rio\s*:/i.test(x))||lines.find(x=>/^\s*\d{1,2}(?::\d{2}|\s*h(?:oras?|rs?)?)\s*$/.test(x))||'';
   const d=extract(dateLine+' '+timeLine,now); const age=raw.match(/(?:birthday\s*|anivers[aá]rio\s*(?:de\s*)?)(\d{1,2})|\b(\d{1,2})\s*(?:years|anos)\b/i);
   d.name=/anivers[aá]rio|birthday/i.test(raw)?'Aniversário'+(age?' de '+(age[1]||age[2])+' anos':''):'Evento / convite';d.category='Pessoal';d.location=[location,address].filter(Boolean).join(' — ');d.link=link;d.kind='Evento';if(link)d.warning=[d.warning,'Link extraído: confira os caracteres antes de usar.'].filter(Boolean).join(' ');d.notes=raw;const out=[d];
   const r=raw.match(/(?:confirme|confirmar|confirma[cç][aã]o)[\s\S]{0,100}?(?:at[eé]|dia)\s*(?:dia\s*)?(\d{1,2}[\/.]\d{1,2}(?:[\/.]\d{2,4})?|\d{1,2})/i);
-  if(r){let v=extract((r[1].includes('/')?'':'dia ')+r[1]+(!/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(r[1])&&r[1].includes('/')&&d.date?'/'+d.date.slice(0,4):''),now);v.name='Confirmar presença no '+(/anivers[aá]rio|birthday/i.test(raw)?'aniversário':'evento');v.category='Pessoal';v.kind='Prazo';v.location='';v.link='';v.notes='Prazo informado no convite.';out.push(v)}return out;
+  if (r) {
+    const [day, month, year] = r[1].split(/[/.]/).map(Number);
+    const eventDate = d.date ? parse(d.date) : null;
+    let date = '';
+    if (eventDate) {
+      const candidate = new Date(year ? (year < 100 ? 2000 + year : year) : eventDate.getFullYear(),
+        month ? month - 1 : eventDate.getMonth(), 1, 12);
+      if (!year && new Date(candidate.getFullYear(), candidate.getMonth(), day, 12) > eventDate) {
+        candidate.setMonth(candidate.getMonth() - (month ? 12 : 1));
+      }
+      const deadline = new Date(candidate.getFullYear(), candidate.getMonth(), day, 12);
+      if (deadline.getMonth() === candidate.getMonth() && deadline.getDate() === day) date = iso(deadline);
+    } else if (month) date = extract(r[1], now).date;
+    out.push({
+      ...d, date, time: '', kind: 'Prazo',
+      name: 'Confirmar presença · ' + d.name,
+      notes: 'Prazo de confirmação do convite.\n\n' + raw,
+      warning: date ? '' : 'Confira a data de confirmação.'
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
  }
  return raw.split(/\n+|;+/).map(x=>x.trim()).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x)).map(line=>{let d=extract(line,now);let m=line.match(/\btrabalho de (.+?)(?=\s+(?:entrega|at[eé]|dia|amanh[aã])\b|$)/i);if(m&&/\btcc\b/i.test(line))d.name='Trabalho de '+m[1].trim();d.name=d.name.replace(/\bTcc\b/g,'TCC').replace(/\bprof\b/gi,'professora').replace(/\s+entrega$/i,'').trim();d.kind=/entrega|prazo|at[eé] dia/i.test(line)?'Prazo':'Tarefa';d.notes=line;d.location='';d.link='';return d}).filter(d=>d.name);
 }
@@ -77,13 +98,13 @@ let installPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDef
 render();refreshReminders();showPage('home');
 
 // Entrada rápida e atalhos: nenhum áudio é enviado sem ação explícita.
-let recognition=null, recording=null, stream=null, audioBlob=null, audioURL=null, voiceEpoch=0, recordTimer;
+let recognition=null, recording=null, stream=null, audioBlob=null, audioURL=null, voiceEpoch=0, recordTimer, recordClock;
 function voiceMsg(msg){$('voiceStatus').textContent=msg}
-function focusText(){showPage('launch');$('inbox').focus()}
-function voicePanel(){showPage('launch');$('voiceBox').hidden=false;voiceMsg('Toque em Iniciar ditado ou use o microfone do teclado do iPhone.')}
+function focusText(){if(document.body.dataset.page!=='launch')showPage('launch');if(!recording&&!$('transcribeAudio').disabled)$('voiceBox').hidden=true;$('inbox').focus()}
+function voicePanel(){if(document.body.dataset.page!=='launch')showPage('launch');$('voiceBox').hidden=false;}
 $('quickAdd').onclick=()=>showPage('launch');$('textBtn').onclick=focusText;$('voiceBtn').onclick=voicePanel;$('cameraBtn').onclick=()=> $('cameraFile').click();$('cameraFile').onchange=()=>readFileInput('cameraFile',scan);
 function appendSpeech(text){if(!text.trim())return;$('inbox').value+=($('inbox').value?'\n':'')+text.trim();buildDrafts()}
-$('startVoice').onclick=()=>{if(recognition||recording||$('recordAudio').disabled)return;let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){focusText();voiceMsg('Use o microfone do teclado do iPhone para ditar neste campo.');return}let r=new SR(), epoch=++voiceEpoch;recognition=r;r.lang='pt-BR';r.interimResults=true;r.continuous=false;let finalText='';r.onresult=e=>{if(epoch!==voiceEpoch)return;let interim='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalText+=e.results[i][0].transcript+' ';else interim+=e.results[i][0].transcript}voiceMsg('Ouvindo: '+finalText+interim)};r.onerror=e=>{if(epoch===voiceEpoch)voiceMsg('Ditado indisponível: '+e.error+'. Use o microfone do teclado.');};r.onend=()=>{if(epoch!==voiceEpoch)return;recognition=null;if(finalText.trim()){appendSpeech(finalText);voiceMsg('Ditado concluído. Confira as sugestões.')}};try{r.start();voiceMsg('Ouvindo…')}catch(e){recognition=null;voiceMsg('Não foi possível iniciar. Use o teclado.')}};
+$('startVoice').onclick=()=>{if(recognition||recording||$('recordAudio').disabled)return;let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){focusText();voiceMsg('Use o microfone do teclado do iPhone para ditar neste campo.');return}let r=new SR(), epoch=++voiceEpoch;recognition=r;r.lang='pt-BR';r.interimResults=true;r.continuous=false;let finalText='';r.onresult=e=>{if(epoch!==voiceEpoch)return;let interim='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalText+=e.results[i][0].transcript+' ';else interim+=e.results[i][0].transcript}voiceMsg('Ouvindo: '+finalText+interim)};r.onerror=e=>{if(epoch===voiceEpoch)voiceMsg('Ditado indisponível: '+e.error+'. Use o microfone do teclado.');};r.onend=()=>{if(epoch!==voiceEpoch)return;recognition=null;$('stopVoice').hidden=true;$('startVoice').hidden=false;if(finalText.trim()){appendSpeech(finalText);voiceMsg('Ditado concluído. Confira as sugestões.')}};try{r.start();$('stopVoice').hidden=false;$('startVoice').hidden=true;voiceMsg('Ouvindo…')}catch(e){recognition=null;voiceMsg('Não foi possível iniciar. Use o teclado.')}};
 $('stopVoice').onclick=()=>{try{recognition?.stop()}catch{}};
 function readFileInput(id, open) {
   const input = $(id);
@@ -166,14 +187,28 @@ $('chooseAttachment').onclick = () => $('attachment').click();
 $('attachment').onchange = () => readFileInput('attachment', openAttachment);
 $('chooseAudio').onclick = () => $('audioFile').click();
 $('audioFile').onchange = () => readFileInput('audioFile', setAudio);
+function resetRecordingControls() {
+  clearInterval(recordClock);
+  $('recordElapsed').hidden = true;
+  $('recordAudio').textContent = 'Gravar áudio';
+  $('recordAudio').disabled = false;
+  $('chooseAudio').disabled = false;
+}
+
 $('recordAudio').onclick = async () => {
-  if (recording || stream || recognition) return;
+  if (recording?.state === 'recording') {
+    $('recordAudio').disabled = true;
+    recording.stop();
+    return;
+  }
+  if (recording || stream || recognition || $('transcribeAudio').disabled) return;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     voiceMsg('Gravação indisponível. Use o ditado ou importe um áudio.');
     return;
   }
   const epoch = ++voiceEpoch;
-  $('recordAudio').disabled = true;
+  $('recordAudio').disabled = $('chooseAudio').disabled = true;
+  voiceMsg('Aguardando o microfone…');
   try {
     const input = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (epoch !== voiceEpoch) {
@@ -200,25 +235,32 @@ $('recordAudio').onclick = async () => {
       if (recording !== recorder) return;
       clearTimeout(recordTimer);
       stream = recording = null;
-      $('stopAudio').disabled = true;
-      $('recordAudio').disabled = false;
+      resetRecordingControls();
       if (epoch !== voiceEpoch || failed) return;
       if (chunks.length) setAudio(new Blob(chunks, { type: recorder.mimeType || chunks[0].type }));
       else voiceMsg('Nenhum áudio gravado. Confira o microfone.');
     };
     recorder.start();
     recordTimer = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 179_000);
-    $('stopAudio').disabled = false;
-    voiceMsg('Gravando… até 3 minutos. Toque em Parar gravação para concluir.');
+    $('recordAudio').disabled = false;
+    $('recordAudio').textContent = 'Parar e transcrever';
+    $('recordElapsed').hidden = false;
+    const started = Date.now();
+    const tick = () => {
+      const seconds = Math.floor((Date.now() - started) / 1000);
+      $('recordElapsed').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    };
+    tick();
+    recordClock = setInterval(tick, 250);
+    voiceMsg('Gravando…');
   } catch {
     if (epoch !== voiceEpoch) return;
     stream?.getTracks().forEach(track => track.stop());
     stream = recording = null;
-    $('recordAudio').disabled = false;
+    resetRecordingControls();
     voiceMsg('Não foi possível gravar. Confira a permissão do microfone.');
   }
 };
-$('stopAudio').onclick = () => { if (recording?.state === 'recording') recording.stop(); };
 
 function clearVoice() {
   cancelWhisper();
@@ -236,13 +278,14 @@ function clearVoice() {
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = audioBlob = null;
   preview.hidden = $('transcribeAudio').hidden = $('removeAudio').hidden = true;
-  $('recordAudio').disabled = false;
-  $('stopAudio').disabled = true;
+  resetRecordingControls();
+  $('startVoice').hidden = false;
+  $('stopVoice').hidden = true;
   voiceMsg('Grave ou importe um áudio, ou use o ditado.');
 }
 $('removeAudio').onclick=clearVoice;let previousClear=$('clearInbox').onclick;$('clearInbox').onclick=()=>{clearVoice();previousClear()};
 let whisperWorker=null, whisperTimer=null, whisperJob=0;
-function cancelWhisper(){whisperJob++;clearTimeout(whisperTimer);whisperWorker?.terminate();whisperWorker=null;$('transcribeAudio').disabled=false;$('cancelWhisper').hidden=true;$('whisperProgress').hidden=true;}
+function cancelWhisper(){whisperJob++;clearTimeout(whisperTimer);whisperWorker?.terminate();whisperWorker=null;$('transcribeAudio').disabled=false;if(!recording)$('recordAudio').disabled=false;$('cancelWhisper').hidden=true;$('whisperProgress').hidden=true;}
 $('cancelWhisper').onclick=()=>{cancelWhisper();voiceMsg('Transcrição cancelada. Áudio preservado.');};
 async function decodeAudio(blob) {
   const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -270,7 +313,7 @@ async function decodeAudio(blob) {
 $('transcribeAudio').onclick = async () => {
   if (!audioBlob || $('transcribeAudio').disabled) return;
   const id = ++whisperJob;
-  $('transcribeAudio').disabled = true;
+  $('transcribeAudio').disabled = $('recordAudio').disabled = true;
   $('cancelWhisper').hidden = $('whisperProgress').hidden = false;
   $('whisperProgress').removeAttribute('value');
   voiceMsg('Preparando áudio…');
@@ -292,11 +335,12 @@ $('transcribeAudio').onclick = async () => {
       if (message.type === 'error') fail('Falha durante a transcrição. Confira a preparação em Opções.');
       if (message.type === 'done') {
         cancelWhisper();
-        if (message.text?.trim()) {
-          appendSpeech(message.text);
+        const text = message.text?.replace(/\[(?:m[uú]sica|music|sil[eê]ncio|ru[ií]do|noise|aplausos)\]/gi, '').trim();
+        if (text) {
+          appendSpeech(text);
           $('transcribeAudio').hidden = true;
           voiceMsg('Transcrição concluída. Confira datas e horários.');
-        } else voiceMsg('Nenhuma fala reconhecida. Tente novamente.');
+        } else voiceMsg('Nenhuma fala reconhecida. Grave novamente mais perto do microfone.');
       }
     };
     whisperWorker.postMessage(samples, [samples.buffer]);
@@ -312,11 +356,21 @@ function resetSplashMotion() {
   $('splash').inert = false;
 }
 
+function setPasswordVisible(visible) {
+  $('privatePassword').type = visible ? 'text' : 'password';
+  $('togglePassword').textContent = visible ? 'Ocultar' : 'Mostrar';
+  $('togglePassword').setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
+}
+
+$('togglePassword').onclick = () => setPasswordVisible($('privatePassword').type === 'password');
+$('privateLogin').addEventListener('submit', () => setPasswordVisible(false));
+
 function welcomeStep(step, animate = false) {
   const gate = $('splash');
   const login = step === 1 && document.body.classList.contains('auth-pending');
   gate.dataset.step = login ? 1 : 0;
-  $('privateLogin').hidden = login === false;
+  $('privateLogin').hidden = !login;
+  if (!login) setPasswordVisible(false);
   $('enterApp').hidden = login;
   $('dedication').hidden = login;
   gate.querySelectorAll('[data-welcome]').forEach(button => {
