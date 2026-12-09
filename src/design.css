@@ -405,3 +405,12 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
 .agenda-filters input { display: block; width: 100%; min-width: 0; margin-bottom: 0; }
 .agenda-filters button { flex-shrink: 0; min-height: 44px; }
 .agenda-filters button[aria-pressed=true] { border-color: #d7a4e1; color: #f1cdec; }
+
+.ocr-source-collapsed {
+  margin: 12px 0;
+  color: #e8b9e5;
+}
+.ocr-source-collapsed summary {
+  cursor: pointer;
+  padding: 8px 0;
+}

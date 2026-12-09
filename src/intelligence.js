@@ -202,33 +202,18 @@ function calendarInviteFromImage(raw) {
       };
   const slotIndex = slot ? lines.indexOf(slot) : -1;
   const nextLine = slotIndex >= 0 ? lines[slotIndex + 1] || '' : '';
-  const clock = slot
-    ? times(slot).length
-      ? times(slot)
-      : /^(?:\d|das?\s|as\s)/i.test(nextLine)
-        ? times(nextLine)
-        : []
-    : [];
+  const clockStart =
+    slot && date.token ? norm(slot).indexOf(date.token) + date.token.length : 0;
+  const onDateLine = slot ? times(slot.slice(clockStart)) : [];
+  const clock = onDateLine.length
+    ? onDateLine
+    : /^(?:\d|das?\s|as\s)/i.test(nextLine)
+      ? times(nextLine)
+      : [];
   const subject = lines
     .find((line) => /^(?:assunto|subject)\s*:/i.test(line))
     ?.replace(/^[^:]+:\s*/, '')
     .trim();
-  const bodyStart = lines.findIndex((line) =>
-    /^(?:hello|hi|ola|olá|prezad[oa]s?)\b/i.test(line)
-  );
-  const bodyEnd = whenIndex >= 0 ? whenIndex : slotIndex;
-  const body =
-    bodyStart >= 0 && bodyEnd > bodyStart
-      ? lines
-          .slice(bodyStart, bodyEnd)
-          .filter(
-            (line) =>
-              !/^(?:join with|meeting link|join by phone|pin:|more phone)/i.test(
-                line
-              )
-          )
-          .join('\n')
-      : '';
   return {
     ...base(subject || 'Reunião no Google Meet', '', new Date()),
     date: date.date,
@@ -237,7 +222,7 @@ function calendarInviteFromImage(raw) {
     location: 'Google Meet',
     link,
     links: link ? [link] : [],
-    notes: body,
+    notes: imageNotes(lines),
     category: 'Trabalho',
     kind: 'Evento',
     source: 'imagem',
@@ -251,18 +236,112 @@ function calendarInviteFromImage(raw) {
   };
 }
 
+function imageNotes(lines) {
+  return lines
+    .filter((line) =>
+      /^(?:obs(?:erva[cç][aã]o|erva[cç][oõ]es)?\.?\s*:|materiais?\s*:|levar\b|trazer\b|traje\s*:|dress code\s*:|instru[cç][oõ]es\s*:)/i.test(
+        line
+      )
+    )
+    .slice(0, 5)
+    .join('\n')
+    .slice(0, 650);
+}
+
+function birthdayFromImage(raw, now) {
+  if (!/\b(?:aniversario|birthday)\b/.test(norm(raw))) return null;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const reply = lines.find((line) =>
+    /\b(?:confirme|confirmar|confirmacao|rsvp)\b.*\b(?:ate|dia|by)\b/i.test(
+      norm(line)
+    )
+  );
+  const main = lines.filter((line) => line !== reply);
+  const field = (expression) =>
+    main
+      .find((line) => expression.test(norm(line)))
+      ?.replace(/^[^:]+:\s*/, '') || '';
+  const dateLine =
+    field(/^data\s*:/) ||
+    main.find((line) =>
+      /\b\d{1,2}[/.-]\d{1,2}|\b\d{1,2} de [a-z]+|\bdia\s+\d/i.test(norm(line))
+    );
+  const timeLine =
+    field(/^(?:horario|hora)\s*:/) ||
+    main.find((line) => /\b(?:as|das)\s+\d/.test(norm(line))) ||
+    dateLine;
+  const place = field(/^(?:local|endereco)\s*:/);
+  const street = main.find((line) =>
+    /^(?:[>•-]\s*)?(?:rua|avenida|cls|scls|cln|scln)\s+\d/.test(norm(line))
+  );
+  const venue = [
+    place,
+    street && !norm(place).includes(norm(street)) ? street : ''
+  ]
+    .filter(Boolean)
+    .join(' — ');
+  const subject = field(/^assunto\s*:/);
+  const candidate = main.find(
+    (line) => /^(?:anivers[aá]rio|birthday)\b/i.test(line) && line.length < 70
+  );
+  const title = subject || candidate || 'Aniversário';
+  const formatted = [
+    'Assunto: ' + title,
+    'Convite de aniversário',
+    dateLine && 'Data: ' + dateLine,
+    timeLine && 'Horário: ' + timeLine,
+    venue && 'Local: ' + venue,
+    ...linkOf(raw).slice(0, 1),
+    reply
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return extract(formatted, now).map((item) => ({
+    ...item,
+    source: 'imagem',
+    notes: item.kind === 'Prazo' ? '' : imageNotes(lines)
+  }));
+}
+
 export function extractImage(raw, now = new Date()) {
   const invitation = calendarInviteFromImage(raw);
   if (invitation) return [invitation];
-  const emailInterface = /\b(?:gmail|google calendar|add to calendar|reply for|perguntar ao gmail|encaminhar)\b/i.test(raw);
-  return extract(raw, now).filter(item => {
-    const text = norm(item.name);
-    const interfaceLine = /^(?:gmail|reply|responder|forward|encaminhar|mais opcoes|add to calendar|invitation from|join by|more phone)\b/.test(text);
-    if (interfaceLine || text.length < 5) return false;
-    if (item.kind === 'Evento' && item.date) return true;
-    const meaningful = /\b(?:entregar|entrega|reuniao|revisar|consulta|confirmar|prazo|prova|aniversario|agendar|marcar|comprar|pagar|buscar|enviar|ligar|meeting|appointment|deadline)\b/.test(text);
-    return emailInterface ? Boolean(item.date && meaningful) : Boolean(item.date || meaningful);
-  });
+  const birthday = birthdayFromImage(raw, now);
+  if (birthday) return birthday;
+  const emailInterface =
+    /\b(?:gmail|google calendar|add to calendar|reply for|perguntar ao gmail|encaminhar)\b/i.test(
+      raw
+    );
+  return extract(raw, now)
+    .filter((item) => {
+      const text = norm(item.name);
+      const interfaceLine =
+        /^(?:gmail|reply|responder|forward|encaminhar|mais opcoes|add to calendar|invitation from|join by|more phone)\b/.test(
+          text
+        );
+      if (interfaceLine || text.length < 5) return false;
+      if (item.kind === 'Evento' && item.date) return true;
+      const meaningful =
+        /\b(?:entregar|entrega|reuniao|revisar|consulta|confirmar|prazo|prova|aniversario|agendar|marcar|comprar|pagar|buscar|enviar|ligar|meeting|appointment|deadline)\b/.test(
+          text
+        );
+      return emailInterface
+        ? Boolean(item.date && meaningful)
+        : Boolean(
+            item.date ||
+              /^\s*(?:entregar|revisar|agendar|marcar|comprar|pagar|buscar|enviar|ligar|confirmar)\b/.test(
+                text
+              )
+          );
+    })
+    .slice(0, 12)
+    .map((item) => ({
+      ...item,
+      notes: item.kind === 'Evento' ? imageNotes(raw.split(/\r?\n/)) : ''
+    }));
 }
 
 function category(s) {

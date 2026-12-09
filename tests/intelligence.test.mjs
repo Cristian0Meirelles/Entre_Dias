@@ -113,7 +113,41 @@ console.log(
   'OCR de convite em inglês: um evento, horários, link completo e supressão de ruído.'
 );
 
-const ordinaryPrint = I.extractImage('Feira cultural — sábado, 12/12/2026 às 09h', now);
+const ordinaryPrint = I.extractImage(
+  'Feira cultural — sábado, 12/12/2026 às 09h',
+  now
+);
 assert.equal(ordinaryPrint[0].date, '2026-12-12');
 assert.equal(ordinaryPrint[0].time, '09:00');
-assert.deepEqual(I.extractImage('Gmail\nConfirmar endereço\nEnviar resposta\nMais opções', now), []);
+assert.deepEqual(
+  I.extractImage(
+    'Gmail\nConfirmar endereço\nEnviar resposta\nMais opções',
+    now
+  ),
+  []
+);
+
+const birthdayPrint = [
+  '00:05  WhatsApp  4G',
+  'Te convido para o meu aniversário!',
+  'Data: 12/12/2026',
+  'Horário: 17:00',
+  'Local: Boa Praça - Asa Sul',
+  'CLS 201, Bloco C',
+  'Confirme sua presença até dia 7',
+  'Te amo amor',
+  'Responder Encaminhar'
+].join('\n');
+const birthday = I.extractImage(birthdayPrint, now);
+assert.equal(birthday.length, 2);
+assert.equal(birthday[0].name, 'Aniversário');
+assert.equal(birthday[0].date, '2026-12-12');
+assert.equal(birthday[0].time, '17:00');
+assert.match(birthday[0].location, /Boa Praça/);
+assert.equal(birthday[0].notes, '');
+assert.equal(birthday[1].date, '2026-12-07');
+assert.equal(googleSuggestions[0].notes, '');
+assert.deepEqual(
+  I.extractImage('WhatsApp\nTe amo\nEncaminhar\nResponder', now),
+  []
+);

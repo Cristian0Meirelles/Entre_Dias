@@ -170,7 +170,7 @@ function reviewImageText(text) {
   const suggestions = EntreIntelligence.extractImage(text);
   return suggestions.length ? suggestions : [{
     name: 'Texto da imagem', date: '', time: '', category: 'Outros',
-    kind: 'Tarefa', priority: 'Normal', notes: text, source: 'imagem',
+    kind: 'Tarefa', priority: 'Normal', notes: '', source: 'imagem',
     warning: 'Confira o texto e preencha os detalhes que a imagem não permitiu identificar.'
   }];
 }
@@ -179,6 +179,10 @@ function buildDrafts() {
   const raw = $('inbox').value;
   const suggestions = importedReview?.text === raw ? importedReview.events
     : importedReview?.imageOnly ? reviewImageText(raw) : interpretText(raw);
+  const source = $('ocrSource');
+  source.classList.toggle('ocr-source-collapsed', Boolean(importedReview?.imageOnly));
+  source.querySelector('summary').hidden = !importedReview?.imageOnly;
+  if (!importedReview?.imageOnly) source.open = true;
   $('drafts').replaceChildren();
   draftRows = [];
   for (const d of suggestions.slice(0, 150)) {
@@ -222,7 +226,7 @@ function buildDrafts() {
     const details = el('details', undefined, 'smart-task-details');
     details.append(el('summary', 'Detalhes do compromisso'));
     const fields = taskDetailControls(details, d);
-    details.open = extraTaskFields.some(([key]) => Array.isArray(d[key]) ? d[key].length : d[key]);
+    details.open = d.source !== 'imagem' && extraTaskFields.some(([key]) => Array.isArray(d[key]) ? d[key].length : d[key]);
     const warning = el('div', undefined, 'muted warn');
     card.append(el('div', '✧ ' + (d.kind || 'Tarefa'), 'intelligence-kind'), header, dates,
       cat, priority, loc, link, notes, details, warning);
@@ -362,9 +366,11 @@ async function recognizeImage(worker, image, id) {
     return (result.confidence || 0) + (meeting?.date ? 32 : 0) + (meeting?.time ? 16 : 0) +
       (meeting?.link ? 12 : 0);
   };
-  const weakMeeting = EntreIntelligence.extractImage(original.text)
-    .some(item => item.location === 'Google Meet' && (!item.date || !item.time));
-  if (id !== job || (!weakMeeting && original.confidence >= 83 && original.text.trim().length >= 4)) return original;
+  const firstSuggestions = EntreIntelligence.extractImage(original.text);
+  const complete = firstSuggestions.some(item => item.date && item.time);
+  const weakMeeting = firstSuggestions.some(item => item.location === 'Google Meet' && (!item.date || !item.time));
+  if (id !== job || (complete && original.confidence >= 60) ||
+      (!weakMeeting && original.confidence >= 78 && original.text.trim().length >= 4)) return original;
   $('smartStatus').textContent = 'Refinando a leitura da imagem…';
   const alternative = contrastCopy(image);
   try {
@@ -384,7 +390,7 @@ function appendImport(text, events = null, image = false) {
   const before = inbox.value;
   if (events) {
     const prior = importedReview?.text === before ? importedReview.events : interpretText(before);
-    importedReview = { text: [before, text].filter(Boolean).join('\n'), events: [...prior, ...events], imageOnly: image && !before };
+    importedReview = { text: [before, text].filter(Boolean).join('\n'), events: [...prior, ...events], imageOnly: image && (!before || Boolean(importedReview?.imageOnly)) };
     inbox.value = importedReview.text;
   } else {
     inbox.value = [before, text].filter(Boolean).join('\n');
@@ -498,7 +504,10 @@ async function scan(file) {
     }
     const previous = inbox.value, review = importedReview;
     appendImport(result.text, suggestions.map(event => ({ ...event, source })), source === 'imagem');
-    if (source === 'imagem') lastImageRead = { file, previous, review, applied: inbox.value };
+    if (source === 'imagem') {
+      lastImageRead = { file, previous, review, applied: inbox.value };
+      if (importedReview?.imageOnly) $('ocrSource').open = false;
+    }
     if (Number.isFinite(result.confidence)) {
       $('smartStatus').textContent += ' Confiança estimada da leitura: ' + Math.round(result.confidence) + '%.';
     }
@@ -517,7 +526,7 @@ async function scan(file) {
 }
 $('cancelOCR').onclick = cancelScan;
 $('retryOCR').onclick = () => scan(lastPhoto);
-$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;lastImageRead=null;importedReview=null;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
+$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;lastImageRead=null;importedReview=null;$('ocrSource').open=true;$('ocrSource').classList.remove('ocr-source-collapsed');$('ocrSource').querySelector('summary').hidden=true;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
 
 function extractLink(raw) {
   return (raw.match(/https?:\/\/[^\s<>"']+/gi) || [])
@@ -609,7 +618,7 @@ render();refreshReminders();showPage('home');
 // Entrada rápida e atalhos: nenhum áudio é enviado sem ação explícita.
 let recognition=null, recording=null, stream=null, audioBlob=null, audioURL=null, voiceEpoch=0, recordTimer, recordClock;
 function voiceMsg(msg){$('voiceStatus').textContent=msg}
-function focusText(){if(document.body.dataset.page!=='launch')showPage('launch');if(!recording&&!$('transcribeAudio').disabled)$('voiceBox').hidden=true;$('inbox').focus()}
+function focusText(){if(document.body.dataset.page!=='launch')showPage('launch');if(!recording&&!$('transcribeAudio').disabled)$('voiceBox').hidden=true;$('ocrSource').open=true;$('inbox').focus()}
 function voicePanel(){if(document.body.dataset.page!=='launch')showPage('launch');$('voiceBox').hidden=false;}
 $('quickAdd').onclick=()=>showPage('launch');$('textBtn').onclick=focusText;$('voiceBtn').onclick=voicePanel;$('cameraBtn').onclick=()=> $('cameraFile').click();$('cameraFile').onchange=()=>readFileInput('cameraFile',scan);
 function appendSpeech(text){if(text.trim())appendImport(text.trim(),interpretText(text).map(task=>({...task,source:'áudio'})))}
@@ -850,7 +859,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=27', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=28', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;
