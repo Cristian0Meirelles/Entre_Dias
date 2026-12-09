@@ -364,13 +364,15 @@ async function recognizeImage(worker, image, id) {
     const candidates = EntreIntelligence.extractImage(result.text);
     const meeting = candidates.find(item => item.location === 'Google Meet');
     return (result.confidence || 0) + (meeting?.date ? 32 : 0) + (meeting?.time ? 16 : 0) +
-      (meeting?.link ? 12 : 0);
+      (meeting?.link ? 12 : 0) + (candidates.some(item => item.kind === 'Prazo' && item.date) ? 24 : 0);
   };
   const firstSuggestions = EntreIntelligence.extractImage(original.text);
   const complete = firstSuggestions.some(item => item.date && item.time);
-  const weakMeeting = firstSuggestions.some(item => item.location === 'Google Meet' && (!item.date || !item.time));
-  if (id !== job || (complete && original.confidence >= 60) ||
-      (!weakMeeting && original.confidence >= 78 && original.text.trim().length >= 4)) return original;
+  const incomplete = firstSuggestions.some(item =>
+    (item.location === 'Google Meet' && (!item.date || !item.time)) ||
+    (item.kind === 'Prazo' && !item.date));
+  if (id !== job || (!incomplete && complete && original.confidence >= 60) ||
+      (!incomplete && original.confidence >= 78 && original.text.trim().length >= 4)) return original;
   $('smartStatus').textContent = 'Refinando a leitura da imagem…';
   const alternative = contrastCopy(image);
   try {
@@ -859,7 +861,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=28', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=29', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;

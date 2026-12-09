@@ -144,10 +144,25 @@ assert.equal(birthday[0].name, 'Aniversário');
 assert.equal(birthday[0].date, '2026-12-12');
 assert.equal(birthday[0].time, '17:00');
 assert.match(birthday[0].location, /Boa Praça/);
-assert.equal(birthday[0].notes, '');
+assert.match(birthday[0].notes, /Confirme sua presença até dia 7/);
 assert.equal(birthday[1].date, '2026-12-07');
 assert.equal(googleSuggestions[0].notes, '');
 assert.deepEqual(
   I.extractImage('WhatsApp\nTe amo\nEncaminhar\nResponder', now),
   []
 );
+
+const wrappedBirthday = birthdayPrint.replace(
+  'Confirme sua presença até dia 7',
+  'Confirmação de presença\nAté o dia\n7 do 12\nTraje: casual'
+);
+const wrapped = I.extractImage(wrappedBirthday, now);
+assert.equal(wrapped.length, 2);
+assert.equal(wrapped[0].date, '2026-12-12');
+assert.equal(wrapped[0].time, '17:00');
+assert.equal(wrapped[1].date, '2026-12-07');
+assert.equal(wrapped[1].time, '');
+assert.match(wrapped[0].notes, /Traje: casual/);
+assert.match(wrapped[0].notes, /7 do 12/);
+assert.match(wrapped[1].notes, /Confirmação de presença/);
+assert.doesNotMatch(wrapped[0].notes, /Encaminhar|WhatsApp/);

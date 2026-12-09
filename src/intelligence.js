@@ -248,18 +248,83 @@ function imageNotes(lines) {
     .slice(0, 650);
 }
 
+function birthdayReply(lines) {
+  const confirm =
+    /\b(?:confirm(?:e|ar|acao)|presenca\s+ate|r\s*\.?\s*s\s*\.?\s*v\s*\.?\s*p)\b/;
+  const deadline =
+    /\b(?:ate\s*(?:o\s*)?(?:dia\s*)?|(?:no\s+)?dia\s+|prazo\s*:?\s*|by\s+)(\d{1,2})(?:\s*(?:[/.-]|\b(?:do|de)\b)\s*(\d{1,2}|[a-z]+)(?:\s*(?:[/.-]|\bde\b)\s*(\d{4}|\d{2}))?)?\b/;
+  for (const [index, line] of lines.entries()) {
+    if (!confirm.test(norm(line))) continue;
+    const block = [line];
+    for (const continuation of lines.slice(index + 1, index + 4)) {
+      if (
+        /^(?:data da festa|data do evento|horario|local|endereco|obs|traje|materiais|https?):/i.test(
+          norm(continuation)
+        )
+      )
+        break;
+      if (
+        !/^(?:a\s+|sua\s+)?presen|^(?:ate|prazo|dia|do|de|by)\b|^\d/i.test(
+          norm(continuation)
+        )
+      )
+        break;
+      block.push(continuation);
+    }
+    const phrase = block.join(' ').replace(/\s+/g, ' ');
+    const match = norm(phrase).match(deadline);
+    if (match || /presenca|rsvp|\bate\b/.test(norm(phrase))) {
+      return { block, phrase, match };
+    }
+  }
+  return null;
+}
+
+function birthdayDeadline(reply, event, now) {
+  if (!reply.match)
+    return {
+      date: '',
+      warning: 'Confirmação identificada. Confira a data no convite.'
+    };
+  const [, day, month, year] = reply.match;
+  const anchor = event.date ? new Date(event.date + 'T12:00:00') : now;
+  const numericMonth = /^\d+$/.test(month || '');
+  if (month) {
+    const token = numericMonth
+      ? day + '/' + month + (year ? '/' + year : '')
+      : day + ' de ' + month + (year ? ' de ' + year : '');
+    const result = dateOf(token, now, anchor.getFullYear());
+    if (!year && result.date && event.date && result.date > event.date) {
+      return dateOf(token, now, anchor.getFullYear() - 1);
+    }
+    return result;
+  }
+  if (!event.date)
+    return {
+      date: '',
+      warning: 'Confira o mês e o ano do prazo de confirmação.'
+    };
+  const targetMonth = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth() - (Number(day) > anchor.getDate() ? 1 : 0),
+    1,
+    12
+  );
+  return dateOf(
+    day + '/' + (targetMonth.getMonth() + 1),
+    now,
+    targetMonth.getFullYear()
+  );
+}
+
 function birthdayFromImage(raw, now) {
   if (!/\b(?:aniversario|birthday)\b/.test(norm(raw))) return null;
   const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const reply = lines.find((line) =>
-    /\b(?:confirme|confirmar|confirmacao|rsvp)\b.*\b(?:ate|dia|by)\b/i.test(
-      norm(line)
-    )
-  );
-  const main = lines.filter((line) => line !== reply);
+  const reply = birthdayReply(lines);
+  const main = lines.filter((line) => !reply?.block.includes(line));
   const field = (expression) =>
     main
       .find((line) => expression.test(norm(line)))
@@ -294,16 +359,38 @@ function birthdayFromImage(raw, now) {
     dateLine && 'Data: ' + dateLine,
     timeLine && 'Horário: ' + timeLine,
     venue && 'Local: ' + venue,
-    ...linkOf(raw).slice(0, 1),
-    reply
+    ...main
+      .filter((line) =>
+        /^(?:organizador(?:a)?|participantes|convidados|materiais)\s*:/i.test(
+          norm(line)
+        )
+      )
+      .slice(0, 4),
+    ...linkOf(raw).slice(0, 1)
   ]
     .filter(Boolean)
     .join('\n');
-  return extract(formatted, now).map((item) => ({
-    ...item,
-    source: 'imagem',
-    notes: item.kind === 'Prazo' ? '' : imageNotes(lines)
-  }));
+  const [event] = extract(formatted, now);
+  if (!event) return null;
+  event.source = 'imagem';
+  event.notes = [imageNotes(main), reply?.phrase].filter(Boolean).join('\n');
+  if (!reply) return [event];
+  const deadline = birthdayDeadline(reply, event, now);
+  event.deadline = deadline.date;
+  return [
+    event,
+    {
+      ...event,
+      name: 'Confirmar presença — ' + event.name,
+      date: deadline.date,
+      time: '',
+      endTime: '',
+      deadline: '',
+      kind: 'Prazo',
+      notes: reply.phrase,
+      warning: deadline.warning
+    }
+  ];
 }
 
 export function extractImage(raw, now = new Date()) {
