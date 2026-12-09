@@ -112,3 +112,8 @@ assert.deepEqual(
 console.log(
   'OCR de convite em inglês: um evento, horários, link completo e supressão de ruído.'
 );
+
+const ordinaryPrint = I.extractImage('Feira cultural — sábado, 12/12/2026 às 09h', now);
+assert.equal(ordinaryPrint[0].date, '2026-12-12');
+assert.equal(ordinaryPrint[0].time, '09:00');
+assert.deepEqual(I.extractImage('Gmail\nConfirmar endereço\nEnviar resposta\nMais opções', now), []);

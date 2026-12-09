@@ -165,10 +165,20 @@ function refreshDraftWarnings() {
   });
 }
 
+function reviewImageText(text) {
+  if (!text.trim()) return [];
+  const suggestions = EntreIntelligence.extractImage(text);
+  return suggestions.length ? suggestions : [{
+    name: 'Texto da imagem', date: '', time: '', category: 'Outros',
+    kind: 'Tarefa', priority: 'Normal', notes: text, source: 'imagem',
+    warning: 'Confira o texto e preencha os detalhes que a imagem não permitiu identificar.'
+  }];
+}
+
 function buildDrafts() {
   const raw = $('inbox').value;
   const suggestions = importedReview?.text === raw ? importedReview.events
-    : importedReview?.imageOnly ? EntreIntelligence.extractImage(raw) : interpretText(raw);
+    : importedReview?.imageOnly ? reviewImageText(raw) : interpretText(raw);
   $('drafts').replaceChildren();
   draftRows = [];
   for (const d of suggestions.slice(0, 150)) {
@@ -479,7 +489,7 @@ async function scan(file) {
       }];
     }
     const source = isImage(file) ? 'imagem' : kind;
-    const suggestions = isImage(file) ? EntreIntelligence.extractImage(result.text)
+    const suggestions = isImage(file) ? reviewImageText(result.text)
       : events?.length ? events : interpretText(result.text);
     const inbox = $('inbox');
     if (source === 'imagem' && file === lastImageRead?.file && inbox.value === lastImageRead.applied) {
@@ -489,9 +499,6 @@ async function scan(file) {
     const previous = inbox.value, review = importedReview;
     appendImport(result.text, suggestions.map(event => ({ ...event, source })), source === 'imagem');
     if (source === 'imagem') lastImageRead = { file, previous, review, applied: inbox.value };
-    if (source === 'imagem' && !suggestions.length) {
-      $('smartStatus').textContent = 'O texto foi extraído, mas nenhum compromisso pôde ser identificado. Revise o texto ou envie somente a área do convite.';
-    }
     if (Number.isFinite(result.confidence)) {
       $('smartStatus').textContent += ' Confiança estimada da leitura: ' + Math.round(result.confidence) + '%.';
     }
@@ -608,10 +615,12 @@ $('quickAdd').onclick=()=>showPage('launch');$('textBtn').onclick=focusText;$('v
 function appendSpeech(text){if(text.trim())appendImport(text.trim(),interpretText(text).map(task=>({...task,source:'áudio'})))}
 $('startVoice').onclick=()=>{if(recognition||recording||$('recordAudio').disabled)return;let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){focusText();voiceMsg('Use o microfone do teclado do iPhone para ditar neste campo.');return}let r=new SR(), epoch=++voiceEpoch;recognition=r;r.lang='pt-BR';r.interimResults=true;r.continuous=false;let finalText='';r.onresult=e=>{if(epoch!==voiceEpoch)return;let interim='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalText+=e.results[i][0].transcript+' ';else interim+=e.results[i][0].transcript}voiceMsg('Ouvindo: '+finalText+interim)};r.onerror=e=>{if(epoch===voiceEpoch)voiceMsg('Ditado indisponível: '+e.error+'. Use o microfone do teclado.');};r.onend=()=>{if(epoch!==voiceEpoch)return;recognition=null;$('stopVoice').hidden=true;$('startVoice').hidden=false;if(finalText.trim()){appendSpeech(finalText);voiceMsg('Ditado concluído. Confira as sugestões.')}};try{r.start();$('stopVoice').hidden=false;$('startVoice').hidden=true;voiceMsg('Ouvindo…')}catch(e){recognition=null;voiceMsg('Não foi possível iniciar. Use o teclado.')}};
 $('stopVoice').onclick=()=>{try{recognition?.stop()}catch{}};
+for (const id of ['attachment', 'photo', 'cameraFile', 'audioFile']) {
+  $(id).addEventListener('click', event => { event.currentTarget.value = ''; });
+}
+
 function readFileInput(id, open) {
-  const input = $(id);
-  const file = input.files[0];
-  input.value = '';
+  const file = $(id).files[0];
   if (file) open(file);
 }
 
@@ -841,7 +850,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=26', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=27', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;

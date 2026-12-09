@@ -254,20 +254,14 @@ function calendarInviteFromImage(raw) {
 export function extractImage(raw, now = new Date()) {
   const invitation = calendarInviteFromImage(raw);
   if (invitation) return [invitation];
-  return extract(raw, now).filter((item) => {
+  const emailInterface = /\b(?:gmail|google calendar|add to calendar|reply for|perguntar ao gmail|encaminhar)\b/i.test(raw);
+  return extract(raw, now).filter(item => {
     const text = norm(item.name);
+    const interfaceLine = /^(?:gmail|reply|responder|forward|encaminhar|mais opcoes|add to calendar|invitation from|join by|more phone)\b/.test(text);
+    if (interfaceLine || text.length < 5) return false;
     if (item.kind === 'Evento' && item.date) return true;
-    const meaningful =
-      /\b(?:entregar|entrega|reuniao|revisar|consulta|confirmar|prazo|prova|aniversario|agendar|marcar|comprar|pagar|buscar|enviar|ligar|meeting|appointment|deadline)\b/.test(
-        text
-      );
-    return (
-      meaningful &&
-      text.length >= 7 &&
-      !/^(?:reply|responder|forward|encaminhar|mais opcoes|add to calendar)\b/.test(
-        text
-      )
-    );
+    const meaningful = /\b(?:entregar|entrega|reuniao|revisar|consulta|confirmar|prazo|prova|aniversario|agendar|marcar|comprar|pagar|buscar|enviar|ligar|meeting|appointment|deadline)\b/.test(text);
+    return emailInterface ? Boolean(item.date && meaningful) : Boolean(item.date || meaningful);
   });
 }
 
