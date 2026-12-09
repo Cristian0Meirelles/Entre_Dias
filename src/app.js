@@ -156,6 +156,12 @@ function draftValue(row) {
 
 let draftRows = [];
 let importedReview;
+let lastAnalyzedText = '';
+
+function updateOrganizeButton() {
+  const text = $('inbox').value.trim();
+  $('interpret').disabled = ocrBusy || !text || text === lastAnalyzedText;
+}
 function refreshDraftWarnings() {
   const current = draftRows.map(draftValue);
   draftRows.forEach((row, index) => {
@@ -177,6 +183,8 @@ function reviewImageText(text) {
 
 function buildDrafts() {
   const raw = $('inbox').value;
+  lastAnalyzedText = raw.trim();
+  updateOrganizeButton();
   const suggestions = importedReview?.text === raw ? importedReview.events
     : importedReview?.imageOnly ? reviewImageText(raw) : interpretText(raw);
   const source = $('ocrSource');
@@ -243,6 +251,10 @@ function buildDrafts() {
 }
 
 $('interpret').onclick = buildDrafts;
+$('inbox').addEventListener('input', () => {
+  updateOrganizeButton();
+  if (!ocrBusy) $('smartStatus').textContent = $('interpret').disabled ? '' : 'Texto atualizado. Toque em Organizar com Intelligence.';
+});
 $('saveDrafts').onclick = () => {
   const rows = draftRows.filter(row => row.check.checked).map(draftValue);
   if (!rows.length) return;
@@ -282,7 +294,8 @@ let photoUrl, ocrBusy = false, job = 0, activeWorker = null, lastPhoto = null, s
 const timeout=(p,ms)=>new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(Error('Tempo limite excedido')),ms);p.then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)})});
 function busy(on) {
   ocrBusy = on;
-  $('interpret').disabled = $('pick').disabled = on;
+  $('pick').disabled = on;
+  updateOrganizeButton();
   $('ocrProgress').hidden = $('cancelOCR').hidden = !on;
   $('retryOCR').hidden = on || !lastPhoto;
 }
@@ -555,7 +568,7 @@ async function scan(file) {
 }
 $('cancelOCR').onclick = cancelScan;
 $('retryOCR').onclick = () => scan(lastPhoto);
-$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;lastImageRead=null;importedReview=null;$('ocrSource').open=true;$('ocrSource').classList.remove('ocr-source-collapsed');$('ocrSource').querySelector('summary').hidden=true;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
+$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;lastImageRead=null;importedReview=null;$('ocrSource').open=true;$('ocrSource').classList.remove('ocr-source-collapsed');$('ocrSource').querySelector('summary').hidden=true;busy(false);$('inbox').value='';lastAnalyzedText='';updateOrganizeButton();$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
 
 function extractLink(raw) {
   return (raw.match(/https?:\/\/[^\s<>"']+/gi) || [])
@@ -888,7 +901,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=30', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=31', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;

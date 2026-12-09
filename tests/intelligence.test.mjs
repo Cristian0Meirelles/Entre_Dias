@@ -214,3 +214,23 @@ assert.deepEqual(
     ['2026-12-12', '17:00']
   ]
 );
+
+const teamsPrint = I.extractImage(
+  [
+    'Microsoft Teams',
+    'Assunto: Revisão de projeto',
+    'Quando: quinta-feira, 10 de dezembro de 2026 das 14:00 às 15:30',
+    'teams.microsoft.com/l/meetup-join/demo',
+    'Join the meeting'
+  ].join('\n'),
+  now
+);
+assert.equal(teamsPrint.length, 1);
+assert.equal(teamsPrint[0].name, 'Revisão de projeto');
+assert.equal(teamsPrint[0].date, '2026-12-10');
+assert.equal(teamsPrint[0].time, '14:00');
+assert.equal(teamsPrint[0].endTime, '15:30');
+assert.equal(
+  teamsPrint[0].link,
+  'https://teams.microsoft.com/l/meetup-join/demo'
+);

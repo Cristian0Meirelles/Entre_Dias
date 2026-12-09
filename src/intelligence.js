@@ -174,17 +174,35 @@ function calendarInviteFromImage(raw) {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const link = googleMeetLink(raw);
   const google = /google\s+(?:meet|calendar)|meet\.google\.com/i.test(raw);
-  const whenLabel = /^(?:when|quando)\s*[:–-]?\s*$/i;
-  const whenIndex = lines.findIndex(
-    (line) => whenLabel.test(line) || /^(?:when|quando)\s*:/i.test(line)
+  const teams =
+    /microsoft\s+teams|teams\.(?:microsoft\.com|live\.com)|(?:reuniao|meeting)\s+(?:do\s+)?teams/i.test(
+      norm(raw)
+    );
+  const visibleTeams = raw.match(
+    /(?:https?:\/\/)?\bteams\.(?:microsoft\.com|live\.com)\/(?:l\/meetup-join|meet)\/[^\s<>"']+/i
+  )?.[0];
+  const link = google
+    ? googleMeetLink(raw)
+    : visibleTeams
+      ? safeURL(
+          (/^https?:\/\//i.test(visibleTeams)
+            ? visibleTeams
+            : 'https://' + visibleTeams
+          ).replace(/[),;]+$/, '')
+        )
+      : '';
+  const whenIndex = lines.findIndex((line) =>
+    /^(?:when|quando|data(?: e hor[aá]rio)?|in[ií]cio)(?:\s*[:–-]|\s*$)/i.test(
+      line
+    )
   );
+  if (!google && !teams) return null;
   if (
-    !google ||
-    (!link &&
-      whenIndex < 0 &&
-      !/invitation from google calendar|convite do google agenda/i.test(raw))
+    google &&
+    !link &&
+    whenIndex < 0 &&
+    !/invitation from google calendar|convite do google agenda/i.test(raw)
   )
     return null;
   const nearby = whenIndex < 0 ? [] : lines.slice(whenIndex, whenIndex + 3);
@@ -194,6 +212,7 @@ function calendarInviteFromImage(raw) {
   const slot =
     candidates.find((line) => dateOf(line).date && times(line).length) ||
     nearby.find((line) => dateOf(line).date);
+  if (teams && !google && !slot && whenIndex < 0) return null;
   const date = slot
     ? dateOf(slot)
     : {
@@ -214,12 +233,13 @@ function calendarInviteFromImage(raw) {
     .find((line) => /^(?:assunto|subject)\s*:/i.test(line))
     ?.replace(/^[^:]+:\s*/, '')
     .trim();
+  const location = google ? 'Google Meet' : 'Microsoft Teams';
   return {
-    ...base(subject || 'Reunião no Google Meet', '', new Date()),
+    ...base(subject || 'Reunião no ' + location, '', new Date()),
     date: date.date,
     time: clock[0] || '',
     endTime: clock[1] || '',
-    location: 'Google Meet',
+    location,
     link,
     links: link ? [link] : [],
     notes: imageNotes(lines),
