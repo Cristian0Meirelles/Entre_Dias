@@ -77,3 +77,38 @@ assert.equal(
 console.log(
   'Fusos, dia inteiro, duplicidade, links, arquivo malformado e confirmação aprovados.'
 );
+
+const googlePrint = [
+  'Gmail 10 de 2.265',
+  'Add to calendar',
+  'Join with Google Meet',
+  'Hello everyone,',
+  'Welcome to our project work session!',
+  'When',
+  'Thursday Dec 3, 2026 · 5pm – 5:30pm (Brasilia Standard Time - São Paulo)',
+  'Meeting link',
+  'meet.google.com/abc-defg-hij',
+  'Guests',
+  '(Guest list is too large to display)',
+  'Reply for test@example.com',
+  'Invitation from Google Calendar',
+  'Responder Encaminhar'
+].join('\n');
+const googleSuggestions = I.extractImage(googlePrint, now);
+assert.equal(googleSuggestions.length, 1);
+assert.equal(googleSuggestions[0].date, '2026-12-03');
+assert.equal(googleSuggestions[0].time, '17:00');
+assert.equal(googleSuggestions[0].endTime, '17:30');
+assert.equal(googleSuggestions[0].link, 'https://meet.google.com/abc-defg-hij');
+assert.equal(
+  I.extractImage(googlePrint.replace('abc-defg-hij', 'abc-defg-hij…'), now)[0]
+    .link,
+  ''
+);
+assert.deepEqual(
+  I.extractImage('Gmail\nResponder\nEncaminhar\nAA NN xQ\n+ 1', now),
+  []
+);
+console.log(
+  'OCR de convite em inglês: um evento, horários, link completo e supressão de ruído.'
+);

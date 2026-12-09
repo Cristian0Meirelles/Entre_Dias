@@ -167,7 +167,8 @@ function refreshDraftWarnings() {
 
 function buildDrafts() {
   const raw = $('inbox').value;
-  const suggestions = importedReview?.text === raw ? importedReview.events : interpretText(raw);
+  const suggestions = importedReview?.text === raw ? importedReview.events
+    : importedReview?.imageOnly ? EntreIntelligence.extractImage(raw) : interpretText(raw);
   $('drafts').replaceChildren();
   draftRows = [];
   for (const d of suggestions.slice(0, 150)) {
@@ -263,7 +264,7 @@ $('saveDrafts').onclick = () => {
   toast(added + (added === 1 ? ' tarefa adicionada.' : ' tarefas adicionadas.'));
   refreshReminders();
 };
-let photoUrl, ocrBusy = false, job = 0, activeWorker = null, lastPhoto = null, stopDocument;
+let photoUrl, ocrBusy = false, job = 0, activeWorker = null, lastPhoto = null, stopDocument, lastImageRead;
 const timeout=(p,ms)=>new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(Error('Tempo limite excedido')),ms);p.then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)})});
 function busy(on) {
   ocrBusy = on;
@@ -345,12 +346,21 @@ function contrastCopy(source) {
 
 async function recognizeImage(worker, image, id) {
   const original = (await timeout(worker.recognize(image), 90000)).data;
-  if (id !== job || (original.confidence >= 83 && original.text.trim().length >= 4)) return original;
+  const score = result => {
+    const candidates = EntreIntelligence.extractImage(result.text);
+    const meeting = candidates.find(item => item.location === 'Google Meet');
+    return (result.confidence || 0) + (meeting?.date ? 32 : 0) + (meeting?.time ? 16 : 0) +
+      (meeting?.link ? 12 : 0);
+  };
+  const weakMeeting = EntreIntelligence.extractImage(original.text)
+    .some(item => item.location === 'Google Meet' && (!item.date || !item.time));
+  if (id !== job || (!weakMeeting && original.confidence >= 83 && original.text.trim().length >= 4)) return original;
+  $('smartStatus').textContent = 'Refinando a leitura da imagem…';
   const alternative = contrastCopy(image);
   try {
-    const revised = (await timeout(worker.recognize(alternative, { rotateAuto: true }), 90000)).data;
+    const revised = (await timeout(worker.recognize(alternative, { rotateAuto: true, tessedit_pageseg_mode: '3' }), 90000)).data;
     if (!revised.text.trim()) return original;
-    return !original.text.trim() || revised.confidence > original.confidence ? revised : original;
+    return !original.text.trim() || score(revised) > score(original) ? revised : original;
   } catch (error) {
     if (!original.text.trim()) throw error;
     return original;
@@ -359,12 +369,12 @@ async function recognizeImage(worker, image, id) {
   }
 }
 
-function appendImport(text, events = []) {
+function appendImport(text, events = null, image = false) {
   const inbox = $('inbox');
   const before = inbox.value;
-  if (events.length) {
+  if (events) {
     const prior = importedReview?.text === before ? importedReview.events : interpretText(before);
-    importedReview = { text: [before, text].filter(Boolean).join('\n'), events: [...prior, ...events] };
+    importedReview = { text: [before, text].filter(Boolean).join('\n'), events: [...prior, ...events], imageOnly: image && !before };
     inbox.value = importedReview.text;
   } else {
     inbox.value = [before, text].filter(Boolean).join('\n');
@@ -446,6 +456,7 @@ async function scan(file) {
       if (id !== job) return;
       const worker = await createOCR(id);
       if (!worker || id !== job) return;
+      $('smartStatus').textContent = 'Lendo texto da imagem…';
       const recognition = await recognizeImage(worker, image, id);
       result = { text: recognition.text.trim(), confidence: recognition.confidence };
       image.width = image.height = 1;
@@ -468,8 +479,19 @@ async function scan(file) {
       }];
     }
     const source = isImage(file) ? 'imagem' : kind;
-    appendImport(result.text, (events?.length ? events : interpretText(result.text))
-      .map(event => ({ ...event, source })));
+    const suggestions = isImage(file) ? EntreIntelligence.extractImage(result.text)
+      : events?.length ? events : interpretText(result.text);
+    const inbox = $('inbox');
+    if (source === 'imagem' && file === lastImageRead?.file && inbox.value === lastImageRead.applied) {
+      inbox.value = lastImageRead.previous;
+      importedReview = lastImageRead.review;
+    }
+    const previous = inbox.value, review = importedReview;
+    appendImport(result.text, suggestions.map(event => ({ ...event, source })), source === 'imagem');
+    if (source === 'imagem') lastImageRead = { file, previous, review, applied: inbox.value };
+    if (source === 'imagem' && !suggestions.length) {
+      $('smartStatus').textContent = 'O texto foi extraído, mas nenhum compromisso pôde ser identificado. Revise o texto ou envie somente a área do convite.';
+    }
     if (Number.isFinite(result.confidence)) {
       $('smartStatus').textContent += ' Confiança estimada da leitura: ' + Math.round(result.confidence) + '%.';
     }
@@ -488,7 +510,7 @@ async function scan(file) {
 }
 $('cancelOCR').onclick = cancelScan;
 $('retryOCR').onclick = () => scan(lastPhoto);
-$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;importedReview=null;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
+$('pick').onclick=()=>$('photo').click();$('photo').onchange=()=>readFileInput('photo',scan);$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('active')};$('drop').ondragleave=()=>$('drop').classList.remove('active');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('active');openAttachment(e.dataTransfer.files[0])};document.addEventListener('paste',e=>{let f=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();if(f&&!$('launchPage').hidden){e.preventDefault();scan(f)}});$('clearInbox').onclick=()=>{cancelScan();lastPhoto=null;lastImageRead=null;importedReview=null;busy(false);$('inbox').value='';$('drafts').replaceChildren();draftRows=[];$('saveDrafts').hidden=true;$('preview').hidden=true;$('photo').value='';$('smartStatus').textContent='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;$('preview').removeAttribute('src')};
 
 function extractLink(raw) {
   return (raw.match(/https?:\/\/[^\s<>"']+/gi) || [])
@@ -819,7 +841,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=25', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=26', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;

@@ -13,6 +13,22 @@ const months =
   'janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro'.split(
     ' '
   );
+const englishMonths = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec'
+];
+const namedEnglishDate =
+  /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,)?\s+(\d{4})\b/;
 export function dateOf(s, now = new Date(), year = now.getFullYear()) {
   let n = norm(s),
     m,
@@ -22,6 +38,10 @@ export function dateOf(s, now = new Date(), year = now.getFullYear()) {
     warning = '';
   if ((m = n.match(/\b(\d{4})-(\d{2})-(\d{2})\b/))) {
     [, y, mo, d] = m.map(Number);
+  } else if ((m = n.match(namedEnglishDate))) {
+    mo = englishMonths.indexOf(m[1].slice(0, 3)) + 1;
+    d = Number(m[2]);
+    y = Number(m[3]);
   } else if (
     (m = n.match(/\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?(?!\d)/))
   ) {
@@ -106,6 +126,13 @@ const nums = {
 };
 export function times(s) {
   let n = norm(s)
+    .replace(
+      /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?\s*m\.?\b/g,
+      (_, hour, minute, period) =>
+        pad((Number(hour) % 12) + (period === 'p' ? 12 : 0)) +
+        ':' +
+        (minute || '00')
+    )
     .replace(/meia[- ]noite/g, '00:00')
     .replace(/meio[- ]dia/g, '12:00');
   n = n.replace(
@@ -135,6 +162,115 @@ function linkOf(s) {
     .map((x) => (/…|\.\.\./.test(x) ? '' : safeURL(x.replace(/[.,;)>]+$/, ''))))
     .filter(Boolean);
 }
+function googleMeetLink(text) {
+  const match = text.match(
+    /(?:https?:\/\/)?\bmeet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?![a-z0-9-]|\.{2}|…)/i
+  );
+  return match ? 'https://meet.google.com/' + match[1].toLowerCase() : '';
+}
+
+function calendarInviteFromImage(raw) {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const link = googleMeetLink(raw);
+  const google = /google\s+(?:meet|calendar)|meet\.google\.com/i.test(raw);
+  const whenLabel = /^(?:when|quando)\s*[:–-]?\s*$/i;
+  const whenIndex = lines.findIndex(
+    (line) => whenLabel.test(line) || /^(?:when|quando)\s*:/i.test(line)
+  );
+  if (
+    !google ||
+    (!link &&
+      whenIndex < 0 &&
+      !/invitation from google calendar|convite do google agenda/i.test(raw))
+  )
+    return null;
+  const nearby = whenIndex < 0 ? [] : lines.slice(whenIndex, whenIndex + 3);
+  const candidates = [...nearby, ...lines].filter(
+    (line) => !/^(?:sent|enviado|date)\s*:/i.test(line)
+  );
+  const slot =
+    candidates.find((line) => dateOf(line).date && times(line).length) ||
+    nearby.find((line) => dateOf(line).date);
+  const date = slot
+    ? dateOf(slot)
+    : {
+        date: '',
+        warning: 'Data da reunião não identificada; confira o texto.'
+      };
+  const slotIndex = slot ? lines.indexOf(slot) : -1;
+  const nextLine = slotIndex >= 0 ? lines[slotIndex + 1] || '' : '';
+  const clock = slot
+    ? times(slot).length
+      ? times(slot)
+      : /^(?:\d|das?\s|as\s)/i.test(nextLine)
+        ? times(nextLine)
+        : []
+    : [];
+  const subject = lines
+    .find((line) => /^(?:assunto|subject)\s*:/i.test(line))
+    ?.replace(/^[^:]+:\s*/, '')
+    .trim();
+  const bodyStart = lines.findIndex((line) =>
+    /^(?:hello|hi|ola|olá|prezad[oa]s?)\b/i.test(line)
+  );
+  const bodyEnd = whenIndex >= 0 ? whenIndex : slotIndex;
+  const body =
+    bodyStart >= 0 && bodyEnd > bodyStart
+      ? lines
+          .slice(bodyStart, bodyEnd)
+          .filter(
+            (line) =>
+              !/^(?:join with|meeting link|join by phone|pin:|more phone)/i.test(
+                line
+              )
+          )
+          .join('\n')
+      : '';
+  return {
+    ...base(subject || 'Reunião no Google Meet', '', new Date()),
+    date: date.date,
+    time: clock[0] || '',
+    endTime: clock[1] || '',
+    location: 'Google Meet',
+    link,
+    links: link ? [link] : [],
+    notes: body,
+    category: 'Trabalho',
+    kind: 'Evento',
+    source: 'imagem',
+    warning: [
+      date.warning,
+      !clock[0] && 'Horário não identificado.',
+      !link && 'Link completo não identificado.'
+    ]
+      .filter(Boolean)
+      .join(' ')
+  };
+}
+
+export function extractImage(raw, now = new Date()) {
+  const invitation = calendarInviteFromImage(raw);
+  if (invitation) return [invitation];
+  return extract(raw, now).filter((item) => {
+    const text = norm(item.name);
+    if (item.kind === 'Evento' && item.date) return true;
+    const meaningful =
+      /\b(?:entregar|entrega|reuniao|revisar|consulta|confirmar|prazo|prova|aniversario|agendar|marcar|comprar|pagar|buscar|enviar|ligar|meeting|appointment|deadline)\b/.test(
+        text
+      );
+    return (
+      meaningful &&
+      text.length >= 7 &&
+      !/^(?:reply|responder|forward|encaminhar|mais opcoes|add to calendar)\b/.test(
+        text
+      )
+    );
+  });
+}
+
 function category(s) {
   let n = norm(s);
   return /\b(tcc|prova|faculdade|aula|seminario|academico)\b/.test(n)
@@ -494,4 +630,11 @@ export function ics(raw) {
   });
 }
 
-globalThis.EntreIntelligence = { extract, ics, dateOf, times, safeURL };
+globalThis.EntreIntelligence = {
+  extract,
+  extractImage,
+  ics,
+  dateOf,
+  times,
+  safeURL
+};
