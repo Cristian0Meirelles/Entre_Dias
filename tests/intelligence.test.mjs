@@ -166,3 +166,51 @@ assert.match(wrapped[0].notes, /Traje: casual/);
 assert.match(wrapped[0].notes, /7 do 12/);
 assert.match(wrapped[1].notes, /Confirmação de presença/);
 assert.doesNotMatch(wrapped[0].notes, /Encaminhar|WhatsApp/);
+
+const firstPass =
+  'Aniversário\nData: 12/12/2026\nHorário: 17 horas\nLocal: Boa Praça';
+const followUp =
+  'Por favor, confirme sua\npresença até dia 07/12 para\nque eu possa atualizar a\nreserva!';
+const rescued = I.mergeImageDeadline(
+  firstPass,
+  I.extractImage(firstPass, now),
+  followUp
+);
+assert.deepEqual(
+  rescued.suggestions.map((item) => [item.date, item.time]),
+  [
+    ['2026-12-12', '17:00'],
+    ['2026-12-07', '']
+  ]
+);
+assert.match(rescued.suggestions[1].notes, /presença até dia 07\/12/);
+assert.equal(
+  I.mergeImageDeadline(firstPass, I.extractImage(firstPass, now), '07/12'),
+  null
+);
+const several = I.extract(
+  'Reunião dia 12/12/2026 das 15h às 16h e entrega dia 7/12/2026 às 18h',
+  now
+);
+assert.deepEqual(
+  several.map((item) => [item.date, item.time, item.endTime]),
+  [
+    ['2026-12-12', '15:00', '16:00'],
+    ['2026-12-07', '18:00', '']
+  ]
+);
+assert.deepEqual(
+  I.extract('Ensaios dias 7, 9 e 12 de dezembro de 2026 às 15h', now).map(
+    (item) => item.date
+  ),
+  ['2026-12-07', '2026-12-09', '2026-12-12']
+);
+assert.deepEqual(
+  I.extract('Plantão dia 7/12/2026 às 15h e 12/12/2026 às 17h', now).map(
+    (item) => [item.date, item.time]
+  ),
+  [
+    ['2026-12-07', '15:00'],
+    ['2026-12-12', '17:00']
+  ]
+);

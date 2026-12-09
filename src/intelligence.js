@@ -253,8 +253,10 @@ function birthdayReply(lines) {
     /\b(?:confirm(?:e|ar|acao)|presenca\s+ate|r\s*\.?\s*s\s*\.?\s*v\s*\.?\s*p)\b/;
   const deadline =
     /\b(?:ate\s*(?:o\s*)?(?:dia\s*)?|(?:no\s+)?dia\s+|prazo\s*:?\s*|by\s+)(\d{1,2})(?:\s*(?:[/.-]|\b(?:do|de)\b)\s*(\d{1,2}|[a-z]+)(?:\s*(?:[/.-]|\bde\b)\s*(\d{4}|\d{2}))?)?\b/;
+  let partial = null;
   for (const [index, line] of lines.entries()) {
-    if (!confirm.test(norm(line))) continue;
+    if (!confirm.test(norm(line)) && !/^presenca\s*[:–-]?$/i.test(norm(line)))
+      continue;
     const block = [line];
     for (const continuation of lines.slice(index + 1, index + 4)) {
       if (
@@ -273,11 +275,11 @@ function birthdayReply(lines) {
     }
     const phrase = block.join(' ').replace(/\s+/g, ' ');
     const match = norm(phrase).match(deadline);
-    if (match || /presenca|rsvp|\bate\b/.test(norm(phrase))) {
-      return { block, phrase, match };
-    }
+    if (match) return { block, phrase, match };
+    if (!partial && /presenca|rsvp|\bate\b/.test(norm(phrase)))
+      partial = { block, phrase, match };
   }
-  return null;
+  return partial;
 }
 
 function birthdayDeadline(reply, event, now) {
@@ -393,7 +395,74 @@ function birthdayFromImage(raw, now) {
   ];
 }
 
+export function mergeImageDeadline(text, suggestions, footer) {
+  const party = suggestions.find(
+    (item) =>
+      item.kind === 'Evento' &&
+      item.date &&
+      /\b(?:aniversario|birthday)\b/.test(norm(item.name))
+  );
+  if (
+    !party ||
+    !footer.trim() ||
+    suggestions.some((item) => item.kind === 'Prazo' && item.date)
+  )
+    return null;
+  const transition = birthdayReply(
+    footer
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+  );
+  if (!transition?.match) return null;
+  const parsed = birthdayDeadline(
+    transition,
+    party,
+    new Date(party.date + 'T12:00:00')
+  );
+  if (!parsed.date) return null;
+  const existing = suggestions.find((item) => item.kind === 'Prazo');
+  const deadline = {
+    ...party,
+    ...existing,
+    name: 'Confirmar presença — ' + party.name,
+    date: parsed.date,
+    time: '',
+    endTime: '',
+    deadline: '',
+    kind: 'Prazo',
+    notes: transition.phrase,
+    warning: parsed.warning
+  };
+  const notes = [party.notes, transition.phrase].filter(Boolean);
+  return {
+    text: [text, transition.phrase].join('\n'),
+    suggestions: [
+      ...suggestions
+        .filter((item) => item !== existing)
+        .map((item) =>
+          item === party
+            ? {
+                ...party,
+                deadline: parsed.date,
+                notes: [...new Set(notes)].join('\n')
+              }
+            : item
+        ),
+      deadline
+    ]
+  };
+}
+
 export function extractImage(raw, now = new Date()) {
+  const blocks = raw
+    .split(/(?=^(?:assunto|subject)\s*:)/im)
+    .filter((block) => block.trim());
+  if (
+    blocks.filter((block) => /^(?:assunto|subject)\s*:/i.test(block)).length > 1
+  ) {
+    return blocks.flatMap((block) => extractImage(block, now));
+  }
   const invitation = calendarInviteFromImage(raw);
   if (invitation) return [invitation];
   const birthday = birthdayFromImage(raw, now);
@@ -471,6 +540,48 @@ function base(name, s, now, year) {
     source: 'texto'
   };
 }
+function expandDateList(line, now) {
+  const normalized = norm(line);
+  const common = normalized.match(
+    /\bdias\s+(\d{1,2}(?:\s*,\s*\d{1,2})*\s+e\s+\d{1,2})\s+de\s+([a-z]+)(?:\s+de\s+(\d{4}))?\b/
+  );
+  if (common && months.includes(common[2])) {
+    const name = line
+      .slice(0, common.index)
+      .replace(/[,:;–-]\s*$/, '')
+      .trim();
+    if (!name) return [];
+    return [...new Set(common[1].match(/\d+/g))].map((day) => {
+      const date = dateOf(
+        day + ' de ' + common[2] + (common[3] ? ' de ' + common[3] : ''),
+        now
+      );
+      return {
+        ...base(name, line, now),
+        date: date.date,
+        warning: date.warning
+      };
+    });
+  }
+  const fields = line.split(/\s+e\s+/i);
+  if (
+    fields.length !== 2 ||
+    !/^\s*(?:dia\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2})\b/.test(
+      norm(fields[1])
+    )
+  )
+    return [];
+  const first = dateOf(fields[0], now);
+  const second = dateOf(fields[1], now);
+  if (!first.date || !second.date) return [];
+  const name = fields[0]
+    .slice(0, norm(fields[0]).indexOf(first.token))
+    .replace(/\b(?:dia|em)\s*$/i, '')
+    .trim();
+  if (!name) return [];
+  return fields.map((field) => base(name, field, now));
+}
+
 export function extract(raw, now = new Date()) {
   raw = String(raw || '').trim();
   if (!raw) return [];
@@ -609,11 +720,13 @@ export function extract(raw, now = new Date()) {
   }
   let chunks = raw
     .split(
-      /\n+|;\s*|\.(?=\s+[A-ZÁÉÍÓÚ])|\s+e\s+(?=(?:preciso|tenho que|devo|entregar|marcar|comprar|buscar|enviar|pagar|ligar)\b)/i
+      /\n+|;\s*|\.(?=\s+[A-ZÁÉÍÓÚ])|\s+e\s+(?=(?:preciso|tenho que|devo|entregar|entrega|reuni[aã]o|consulta|prova|marcar|comprar|buscar|enviar|pagar|ligar)\b)/i
     )
     .map((x) => x.trim())
     .filter((x) => x && !/^https?:\/\//i.test(x));
-  return chunks.map((x) => {
+  return chunks.flatMap((x) => {
+    const list = expandDateList(x, now);
+    if (list.length) return list;
     let dt = dateOf(x, now),
       title =
         x
@@ -793,6 +906,7 @@ export function ics(raw) {
 globalThis.EntreIntelligence = {
   extract,
   extractImage,
+  mergeImageDeadline,
   ics,
   dateOf,
   times,

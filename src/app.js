@@ -238,7 +238,7 @@ function buildDrafts() {
   $('saveDrafts').hidden = !draftRows.length;
   const count = draftRows.length;
   $('smartStatus').textContent = count === 1 ? '1 sugestão. Confira os detalhes.'
-    : count ? count + ' sugestões. Confira os detalhes.' : 'Nenhuma tarefa reconhecida.';
+    : count ? count + ' sugestões. Confira os detalhes.' : raw.trim() ? 'Não encontrei um compromisso claro. Você pode editar o texto ou adicionar uma tarefa manualmente.' : 'Digite um texto ou escolha uma foto ou arquivo para começar.';
   if (suggestions.length > 150) $('smartStatus').textContent += ' Foram abertas as primeiras 150 sugestões.';
 }
 
@@ -358,6 +358,30 @@ function contrastCopy(source) {
   return copy;
 }
 
+async function readBirthdayFooter(worker, image, id, original, suggestions) {
+  if (!suggestions.some(item => item.kind === 'Evento' && item.date && /anivers[aá]rio|birthday/i.test(item.name)) ||
+      suggestions.some(item => item.kind === 'Prazo' && item.date)) return null;
+  $('smartStatus').textContent = 'Conferindo se há prazo de confirmação no rodapé…';
+  const top = Math.floor(image.height * .51);
+  const width = Math.ceil(image.width * .78);
+  const height = image.height - top;
+  const scale = Math.min(1.8, 2200 / Math.max(width, height));
+  const footer = document.createElement('canvas');
+  footer.width = Math.max(1, Math.round(width * scale));
+  footer.height = Math.max(1, Math.round(height * scale));
+  footer.getContext('2d').drawImage(image, 0, top, width, height, 0, 0, footer.width, footer.height);
+  try {
+    const { data } = await timeout(worker.recognize(footer, { tessedit_pageseg_mode: '11' }), 45000);
+    if (id !== job) return null;
+    const recovered = EntreIntelligence.mergeImageDeadline(original.text, suggestions, data.text);
+    return recovered ? { ...original, ...recovered } : null;
+  } catch {
+    return null;
+  } finally {
+    footer.width = footer.height = 1;
+  }
+}
+
 async function recognizeImage(worker, image, id) {
   const original = (await timeout(worker.recognize(image), 90000)).data;
   const score = result => {
@@ -367,6 +391,9 @@ async function recognizeImage(worker, image, id) {
       (meeting?.link ? 12 : 0) + (candidates.some(item => item.kind === 'Prazo' && item.date) ? 24 : 0);
   };
   const firstSuggestions = EntreIntelligence.extractImage(original.text);
+  if (id !== job) return original;
+  const recovered = await readBirthdayFooter(worker, image, id, original, firstSuggestions);
+  if (recovered) return recovered;
   const complete = firstSuggestions.some(item => item.date && item.time);
   const incomplete = firstSuggestions.some(item =>
     (item.location === 'Google Meet' && (!item.date || !item.time)) ||
@@ -476,7 +503,7 @@ async function scan(file) {
       if (!worker || id !== job) return;
       $('smartStatus').textContent = 'Lendo texto da imagem…';
       const recognition = await recognizeImage(worker, image, id);
-      result = { text: recognition.text.trim(), confidence: recognition.confidence };
+      result = { text: recognition.text.trim(), confidence: recognition.confidence, events: recognition.suggestions };
       image.width = image.height = 1;
     } else if (kind === 'pdf') {
       result = { text: await readPDF(file, id) };
@@ -497,7 +524,7 @@ async function scan(file) {
       }];
     }
     const source = isImage(file) ? 'imagem' : kind;
-    const suggestions = isImage(file) ? reviewImageText(result.text)
+    const suggestions = isImage(file) ? result.events || reviewImageText(result.text)
       : events?.length ? events : interpretText(result.text);
     const inbox = $('inbox');
     if (source === 'imagem' && file === lastImageRead?.file && inbox.value === lastImageRead.applied) {
@@ -861,7 +888,7 @@ $('transcribeAudio').onclick = async () => {
   try {
     const samples = await decodeAudio(audioBlob);
     if (id !== whisperJob) return;
-    whisperWorker = new Worker('./whisper-worker.js?v=29', { type: 'module' });
+    whisperWorker = new Worker('./whisper-worker.js?v=30', { type: 'module' });
     whisperWorker.onerror = () => fail('Não foi possível carregar o modelo. Confira a preparação em Opções.');
     whisperWorker.onmessage = ({ data: message }) => {
       if (id !== whisperJob) return;
