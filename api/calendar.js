@@ -51,8 +51,17 @@ function calendar(rows) {
       time ? 'DTSTART:' + date + 'T' + time + '00' : 'DTSTART;VALUE=DATE:' + date,
       'SUMMARY:' + escapeText(task.name)
     );
+    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(task.endDate) ? task.endDate.replace(/-/g, '') : date;
+    const endTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(task.endTime) ? task.endTime.replace(':', '') : '';
+    if (time && endTime && endDate + endTime > date + time) lines.push('DTEND:' + endDate + 'T' + endTime + '00');
+    if (!time && task.allDay && endDate > date) lines.push('DTEND;VALUE=DATE:' + endDate);
     const description = [
       task.notes,
+      task.organizer && 'Organizador: ' + task.organizer,
+      task.participants && 'Participantes: ' + task.participants,
+      Array.isArray(task.materials) && task.materials.length && 'Materiais: ' + task.materials.join(', '),
+      Array.isArray(task.checklist) && task.checklist.length && 'Checklist: ' + task.checklist.join(', '),
+      task.deadline && 'Prazo: ' + task.deadline,
       task.kind ? 'Tipo: ' + task.kind : '',
       task.category ? 'Categoria: ' + task.category : '',
       task.priority ? 'Prioridade: ' + task.priority : '',

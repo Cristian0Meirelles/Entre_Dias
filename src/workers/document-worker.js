@@ -1,7 +1,7 @@
 import mammoth from 'mammoth/mammoth.browser.js';
 import * as XLSX from '@e965/xlsx';
 import PostalMime from 'postal-mime';
-import ICAL from 'ical.js';
+import { ics as calendarEvents } from '../intelligence.js';
 
 function dateText(value) {
   if (value instanceof Date) {
@@ -36,33 +36,6 @@ function spreadsheetEvent(row, headers, sheet) {
   };
 }
 
-
-function calendarEvents(text) {
-  const calendar = new ICAL.Component(ICAL.parse(text));
-  for (const zone of calendar.getAllSubcomponents('vtimezone')) {
-    ICAL.TimezoneService.register(new ICAL.Timezone({ component: zone }));
-  }
-  return calendar.getAllSubcomponents('vevent').flatMap(component => {
-    if (component.getFirstPropertyValue('status') === 'CANCELLED') return [];
-    const event = new ICAL.Event(component);
-    let start = event.startDate;
-    if (!start) return [];
-    if (!start.isDate && start.zone !== ICAL.Timezone.localTimezone) {
-      start = ICAL.Time.fromJSDate(start.toJSDate(), false);
-    }
-    const stamp = start.toString();
-    const notes = event.description || '';
-    const url = component.getFirstPropertyValue('url') || notes.match(/https?:\/\/[^\s<>]+/i)?.[0] || '';
-    return [{
-      name: event.summary || 'Compromisso',
-      date: stamp.slice(0, 10),
-      time: start.isDate ? '' : stamp.slice(11, 16),
-      notes, location: event.location || '', link: url,
-      category: 'Outros', kind: 'Evento', priority: 'Normal',
-      warning: event.isRecurring() ? 'Convite recorrente. Confira a primeira ocorrência.' : ''
-    }];
-  });
-}
 
 function meetingText(event) {
   return [

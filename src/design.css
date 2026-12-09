@@ -391,3 +391,17 @@ body:not(.auth-pending) .welcome-dots { visibility: hidden; }
 
 .app-standalone, .app-standalone :is(dialog, .splash) { touch-action: pan-x pan-y; }
 .attachment-help { font-size: 13px; margin: 12px 0; }
+
+.smart .draft.intelligence-card { background: #141323a8; }
+.intelligence-kind { color: #e8b9e5; font-size: 13px; }
+.smart-task-details { margin-block: 8px; min-width: 0; }
+.smart-task-details summary { color: #e8b9e5; cursor: pointer; padding-block: 7px; }
+.smart-task-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.smart-task-fields label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.smart-task-fields :is(input, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+.task-details-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agenda-filters { display: flex; align-items: end; gap: 8px; margin-block: 12px; }
+.agenda-filters label { flex: 1; min-width: 0; font-size: 13px; }
+.agenda-filters input { display: block; width: 100%; min-width: 0; margin-bottom: 0; }
+.agenda-filters button { flex-shrink: 0; min-height: 44px; }
+.agenda-filters button[aria-pressed=true] { border-color: #d7a4e1; color: #f1cdec; }

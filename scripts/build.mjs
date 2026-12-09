@@ -14,12 +14,16 @@ const vendor = {
 };
 await rm('dist/vendor', { recursive: true, force: true });
 await mkdir('dist/vendor', { recursive: true });
-const root = (await readdir('.')).filter(name => /\.(?:css|webmanifest|webp|svg|png|ico)$/.test(name));
-const shell = [...root, 'index.html', 'app.js', 'sw.js', 'config.js', 'whisper-worker.js', 'media.js'];
+const artwork = (await readdir('assets', { withFileTypes: true }))
+  .filter(entry => entry.isFile())
+  .map(entry => entry.name);
+const shell = ['index.html', 'design.css', 'manifest.webmanifest', 'app.js', 'sw.js', 'config.js', 'media.js'];
 await Promise.all([
-  ...shell.map(file => cp(file, 'dist/' + file)),
+  ...shell.map(file => cp('src/' + file, 'dist/' + file)),
+  ...artwork.map(file => cp('assets/' + file, 'dist/' + file)),
+  cp('src/workers/whisper-worker.js', 'dist/whisper-worker.js'),
   ...Object.entries(vendor).map(([name, file]) => cp(file, 'dist/vendor/' + name)),
-  cp('ocr', 'dist/ocr', { recursive: true }),
+  cp('assets/ocr', 'dist/ocr', { recursive: true }),
   cp('models', 'dist/models', { recursive: true }),
   build({
     entryPoints: ['node_modules/@huggingface/transformers/dist/transformers.web.min.js'],
@@ -29,14 +33,15 @@ await Promise.all([
     outfile: 'dist/vendor/transformers.js'
   }),
   build({
-    entryPoints: ['codec-worker.js'], bundle: true, minify: true,
+    entryPoints: ['src/workers/codec-worker.js'], bundle: true, minify: true,
     format: 'esm', target: 'safari16.4', outfile: 'dist/vendor/codec-worker.js'
   }),
   build({
-    entryPoints: ['document-worker.js'], bundle: true, minify: true,
+    entryPoints: ['src/workers/document-worker.js'], bundle: true, minify: true,
     format: 'esm', target: 'safari16.4', outfile: 'dist/vendor/document-worker.js'
   }),
-  build({ entryPoints: ['cloud.js'], bundle: true, minify: true, target: 'safari16.4', outfile: 'dist/cloud.js' }),
+  build({ entryPoints: ['src/intelligence.js'], bundle: true, minify: true, target: 'safari16.4', outfile: 'dist/intelligence.js' }),
+  build({ entryPoints: ['src/cloud.js'], bundle: true, minify: true, target: 'safari16.4', outfile: 'dist/cloud.js' }),
 ]);
 await writeFile('dist/media-assets.json', JSON.stringify([
   ...modelAssets, 'vendor/transformers.js', 'vendor/codec-worker.js', 'vendor/document-worker.js', ...Object.keys(vendor).map(name => 'vendor/' + name),

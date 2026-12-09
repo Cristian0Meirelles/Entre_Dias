@@ -2,7 +2,7 @@
   "name": "entre-dias-debora",
   "private": true,
   "type": "module",
-  "version": "12.1.0",
+  "version": "2.0.0",
   "dependencies": {
     "@e965/xlsx": "0.20.3",
     "@huggingface/transformers": "3.8.1",
@@ -20,6 +20,7 @@
     "web-push": "^3.6.7"
   },
   "scripts": {
+    "test": "node tests/intelligence.test.mjs",
     "build": "node scripts/build.mjs",
     "start": "npx serve dist"
   }

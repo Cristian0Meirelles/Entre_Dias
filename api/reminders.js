@@ -1,4 +1,4 @@
-import { REMINDER_METADATA_KEY, normalizeReminderDays } from '../reminder-settings.js';
+import { REMINDER_METADATA_KEY, normalizeReminderDays } from '../src/reminder-settings.js';
 import webpush from 'web-push';
 import { createClient } from '@supabase/supabase-js';
 
